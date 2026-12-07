@@ -38,7 +38,7 @@ Imports:
     robotstxt,
     pkgload
 Suggests: 
-    testthat (>= 3.0.0),
+    testthat (>= 3.2.0),
     knitr,
     rmarkdown,
     plotly,

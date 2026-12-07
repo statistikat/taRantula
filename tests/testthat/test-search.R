@@ -38,6 +38,61 @@ test_that("buildQuery creates encoded search queries for company data", {
   expect_true(any(grepl("%c3%96sterreich", dat$query, fixed = TRUE)))
 })
 
+test_that("searchURL keeps queries aligned with company IDs when resuming", {
+  dat <- data.table::data.table(
+    company_id = 1:3,
+    company_name = c("Alpha", "Bravo", "Charlie")
+  )
+  dat[, query := buildQuery(.SD), .SDcols = "company_name"]
+
+  calls <- character()
+  local_mocked_bindings(
+    getSearchCreds = function(provider, credentials) list(key = "unused-test-key"),
+    query_brave_search_api = function(query, creds, goggles) {
+      calls <<- c(calls, query)
+      list(web = list(results = list(list(
+        url = paste0("https://", tolower(query), ".example/")
+      ))))
+    }
+  )
+
+  cfg <- paramsBraveSearch(
+    id_col = "company_id",
+    query_col = "query",
+    scrape_attributes = "link",
+    overwrite = FALSE,
+    verbose = FALSE
+  )
+  output_file <- tempfile(fileext = ".csv")
+  on.exit(unlink(output_file), add = TRUE)
+  data.table::fwrite(
+    data.table::data.table(
+      company_id = 1L,
+      link = "https://alpha.example/",
+      position = 1L
+    ),
+    output_file
+  )
+
+  result <- searchURL(
+    cfg = cfg,
+    dat = dat,
+    file = output_file,
+    query_col = "query"
+  )
+
+  expect_identical(calls, c("Bravo", "Charlie"))
+  expect_identical(result$company_id, 1:3)
+  expect_identical(
+    result$link,
+    c(
+      "https://alpha.example/",
+      "https://bravo.example/",
+      "https://charlie.example/"
+    )
+  )
+})
+
 test_that("Google search returns business URL candidates", {
   skip_if_not(
     nzchar(Sys.getenv("SCRAPING_APIKEY_GOOGLE")) &&

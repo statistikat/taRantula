@@ -161,7 +161,7 @@ searchURL <- function(cfg, dat, file = file, query_col = query_col) {
         t_rate <- Sys.time() + wait_time / (max_query_rate - 1)
       }
     }
-    query <- searchQueries[q]
+    query <- dat[[query_col]][q]
 
     if (provider == "google") {
       QueryRes <- query_google_search_api(query = query, creds = creds)
