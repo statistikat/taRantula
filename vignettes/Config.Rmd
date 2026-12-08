@@ -15,7 +15,7 @@ knitr::opts_chunk$set(
 )
 ```
 
-The `taRantula` package uses a robust, `R6`-based configuration system for both scraping-jobs as well as jobs based on Google Custom Search or Brave Search. This ensures that parameters are validated before scraping begins, reducing the risk of runtime errors in long-running parallel jobs.
+The `taRantula` package uses an `R6`-based configuration system for scraping and Brave Search jobs. It validates configuration values before a job runs.
 
 ## The Configuration Hierarchy
 
@@ -62,27 +62,16 @@ cfg$set("robots$check", FALSE)
 
 ------------------------------------------------------------------------
 
-## Using the Configuration for Search APIs
+## Using the Configuration for Brave Search
 
-The search configuration can be initialized with `paramsGoogleSearch()` or `paramsBraveSearch()`. Both share API limits and result attribute settings. Brave Search can additionally discard domains or URLs through the `blacklisted_urls` setting, which is converted to a temporary Brave Goggles file when `searchURL()` runs.
-
-```{r google-init}
-# Set up a Google Search task
-gcfg <- paramsGoogleSearch(
-  path = "~/google_results",
-  max_queries = 500,
-  scrape_attributes = c("link", "snippet") # Only keep specific fields
-)
-
-# Current state
-gcfg$show_config()
-```
+Initialize the search configuration with `paramsBraveSearch()`. The `count` setting controls how many results to request per query, from 1 to 20. Use `blacklisted_urls` to discard domains from results through inline Brave Goggles rules and local domain filtering. `searchURL()` reads `SCRAPING_APIKEY_BRAVE` when it runs.
 
 ```{r brave-init}
 # Set up a Brave Search task with a URL blacklist
 bcfg <- paramsBraveSearch(
   id_col = "id",
   query_col = "query",
+  count = 20,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet"),
   verbose = FALSE

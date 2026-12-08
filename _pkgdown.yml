@@ -24,13 +24,10 @@ reference:
   - title: "Searching"
     desc: "Defining parameters for Scraping/Search Jobs"
     contents:
-      - paramsGoogleSearch
       - paramsBraveSearch
       - buildQuery
-      - runGoogleSearch
       - searchURL
       - searchOwi
-      - getGoogleCreds
       - getBraveCreds
 
 

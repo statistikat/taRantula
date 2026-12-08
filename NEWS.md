@@ -2,8 +2,10 @@
 
 ### Main Features
 * **Storage Refactoring**: Moved raw scraping data (source code and link metadata) from the database into `parquet` files under `{project_dir}/data`.
-* **Brave Search Support**: `searchURL()` now supports the Brave Search API via `paramsBraveSearch()` and `SCRAPING_APIKEY_BRAVE`, returning Google-compatible result columns for downstream workflows.
-* **Brave Search URL Blacklists**: `paramsBraveSearch()` now accepts `blacklisted_urls`, writes them to a temporary `.goggle` file, and sends the generated Goggles rules to Brave Search.
+* **Google Custom Search** has been removed. Use `paramsBraveSearch()` and `searchURL()` to find URL candidates.
+* **Brave Search** accepts a `count` of 1 to 20 results per query and retains the `title`, `link`, `displayLink`, and `snippet` result fields. `searchURL()` reads `SCRAPING_APIKEY_BRAVE` when it runs.
+* **Brave Search URL Blacklists** use inline Goggles rules and local domain filtering for `blacklisted_urls`.
+* **Brave Search Resume** records successful queries without candidates in a companion `.no-results.rds` file. Failed requests stay pending, and ambiguous placeholder rows from older result files are queried again.
 * **OWI Search Interface**: OWI searches the downloaded Parquet files using DuckDB.
 * **Database Schema Changes**:
     * Added a `urls` table to store all target URLs.

@@ -77,7 +77,7 @@ networks:
 
 The package contains the following processes: 
     
-- define search parameters via an `R6`-based configuration and run Google Custom Search or Brave Search.
+- define search parameters via an `R6`-based configuration and run Brave Search.
 - define scraping parameters via an `R6`-based configuration and initializing the scraper.
     
 
@@ -85,57 +85,11 @@ The package contains the following processes:
 
 ### Configuration 
 
-For Google Custom Search, set the following environmental variables:
-
-  - `SCRAPING_APIKEY_GOOGLE` for the google custom search api key
-  - `SCRAPING_ENGINE_GOOGLE` for the google custom search engine ID
-
-For Brave Search, set `SCRAPING_APIKEY_BRAVE` for the Brave Search API key.
-
-Use `paramsGoogleSearch()` or `paramsBraveSearch()` to manage settings. This ensures all nested parameters are validated before the search starts.
-
-### Google Custom Search
-
-Run Google Custom Search API with queries built from enterprise name and addresses.
-
-```{r}
-Sys.setenv(
-  SCRAPING_APIKEY_GOOGLE = "My_ApiKey",
-  SCRAPING_ENGINE_GOOGLE = "My_Engine"
-)
-
-cfg <- paramsGoogleSearch(
-  path = "~/path/to/my/project",
-  scrape_attributes = c("title", "link", "displayLink", "snippet")
-)
-
-dat <- data.table(
-  ID = c(1, 2, 3),
-  EnterpriseName = c("Name1", "Name2", "Name3"),
-  EnterpriseAddress = c("Address1", "Address2", "Address3")
-)
-
-# build queries
-dat[, Query1 := buildQuery(.SD), .SDcols = c(
-  "EnterpriseName",
-  "EnterpriseAddress"
-)]
-dat[, Query2 := buildQuery(.SD), .SDcols = c("EnterpriseAddress")]
-
-# update keys in config
-cfg$set(key = "query_col", c("Query1", "Query2"))
-cfg$set(key = "file", c("File1.csv", "File2.csv")) # <- files to save results in
-
-# run google custom search
-runGoogleSearch(
-  cfg = cfg,
-  dat = dat
-)
-```
+Set `SCRAPING_APIKEY_BRAVE` to your Brave Search API key. Use `paramsBraveSearch()` to configure the search and `buildQuery()` to form search terms from one or more columns.
 
 ### Brave Search with a URL blacklist
 
-Brave Search supports URL blacklists through the `blacklisted_urls` setting. The domains or URLs are written to a temporary `.goggle` file and sent to the Brave Search API as Goggles rules.
+Pass domains or URLs in `blacklisted_urls` to exclude their domains from results. `searchURL()` sends inline Goggles rules to Brave and applies the domain exclusions to the returned links.
 
 ```{r}
 Sys.setenv(SCRAPING_APIKEY_BRAVE = "My_Brave_ApiKey")
@@ -303,6 +257,6 @@ s$close()
 
 ## Resources
 
--   [Google Custom Search API](https://developers.google.com/custom-search/v1/overview)
+-   [Brave Search API](https://api-dashboard.search.brave.com/documentation/services/web-search)
 -   [Docker Engine Installation](https://docs.docker.com/engine/install/)
 -   [Selenium Grid Documentation](https://www.selenium.dev/documentation/grid/)

@@ -47,8 +47,8 @@ test_that("searchURL keeps queries aligned with company IDs when resuming", {
 
   calls <- character()
   local_mocked_bindings(
-    getSearchCreds = function(provider, credentials) list(key = "unused-test-key"),
-    query_brave_search_api = function(query, creds, goggles) {
+    getBraveCreds = function(credentials) list(key = "unused-test-key"),
+    query_brave_search_api = function(query, creds, goggles, count) {
       calls <<- c(calls, query)
       list(web = list(results = list(list(
         url = paste0("https://", tolower(query), ".example/")
@@ -93,33 +93,7 @@ test_that("searchURL keeps queries aligned with company IDs when resuming", {
   )
 })
 
-test_that("Google search returns business URL candidates", {
-  skip_if_not(
-    nzchar(Sys.getenv("SCRAPING_APIKEY_GOOGLE")) &&
-      nzchar(Sys.getenv("SCRAPING_ENGINE_GOOGLE")),
-    "Google Search API credentials are not configured"
-  )
-
-  cfg <- paramsGoogleSearch(
-    provider = "google",
-    path = tempdir(),
-    id_col = "company_id",
-    query_col = "query",
-    scrape_attributes = c("title", "link", "displayLink", "snippet"),
-    verbose = FALSE
-  )
-
-  result <- searchURL(
-    cfg = cfg,
-    dat = search_companies(),
-    file = NULL,
-    query_col = "query"
-  )
-
-  expect_search_output(result)
-})
-
-test_that("Brave search returns business URL candidates with Google-compatible columns", {
+test_that("Brave search returns ranked business URL candidates", {
   skip_if_not(
     nzchar(Sys.getenv("SCRAPING_APIKEY_BRAVE")),
     "Brave Search API credentials are not configured"
@@ -144,31 +118,25 @@ test_that("Brave search returns business URL candidates with Google-compatible c
 })
 
 test_that("Brave URL blacklists are converted to Goggles requests", {
-  goggle_file <- write_brave_blacklist_goggle(
+  domains <- normalize_brave_blacklist(
     c(
-      "https://www.example.com/path",
+      "https://WWW.Example.com:8443/path",
       "spam.test",
-      "example.com/duplicate"
-    ),
-    path = tempdir()
+      "example.com./duplicate"
+    )
   )
 
-  expect_true(file.exists(goggle_file))
-  expect_equal(tools::file_ext(goggle_file), "goggle")
-
-  goggle_lines <- readLines(goggle_file, warn = FALSE)
+  expect_identical(domains, c("example.com", "spam.test"))
+  goggles <- brave_blacklist_goggles(domains)
+  goggle_lines <- strsplit(goggles, "\n", fixed = TRUE)[[1]]
   expect_true("! name: URL Blacklist" %in% goggle_lines)
   expect_true("$discard,site=example.com" %in% goggle_lines)
   expect_true("$discard,site=spam.test" %in% goggle_lines)
   expect_equal(sum(goggle_lines == "$discard,site=example.com"), 1L)
 
-  goggles <- read_brave_goggle_file(goggle_file)
-  params <- brave_search_params("Acme%20GmbH", goggles = goggles)
+  params <- brave_search_params("Acme%20GmbH", goggles = goggles, count = 20L)
   expect_equal(params$q, "Acme GmbH")
   expect_equal(params$goggles, goggles)
-
-  url <- brave_search_url(brave_search_params("Acme%20GmbH"))
-  expect_true(grepl("q=Acme%20GmbH", url, fixed = TRUE))
-  expect_false(grepl("%2520", url, fixed = TRUE))
-  expect_false(grepl("goggles=", url, fixed = TRUE))
+  expect_identical(params$count, 20L)
+  expect_error(normalize_brave_blacklist("example.com,site=spam.test"), "domain names")
 })

@@ -12,7 +12,7 @@
 * **Selenium Grid Support**: Configured for containerized Hub/Node architectures and high-memory environments.
 * **Fault Tolerance**: Includes a snapshotting mechanism to resume interrupted scraping jobs from the last saved state.
 * **Parallel Processing**: Distributes workloads across multiple workers using the `future` framework.
-* **Search API Integration**: Builds URL candidate lists with Google Custom Search or Brave Search.
+* **Brave Search** builds ranked lists of URL candidates.
 * **Regex Extraction**: Extracts emails, VAT/UID numbers, and custom text patterns directly from collected data.
 
 ## Configuration (`params_manager`)
@@ -20,8 +20,7 @@
 The package uses an `R6`-based configuration system with strict type validation:
 
 * **`paramsScraper()`**: Configures general web crawling and browser rendering settings.
-* **`paramsGoogleSearch()`**: Configures Google Search queries and rate-limit handling.
-* **`paramsBraveSearch()`**: Configures Brave Search queries using `SCRAPING_APIKEY_BRAVE`, with optional URL blacklists via Brave Goggles.
+* **`paramsBraveSearch()`** configures Brave Search result counts, rate limits, and optional domain blacklists.
 * **YAML Support**: Imports and exports configuration files for reproducible pipelines.
 
 ## Compliance and Safety
@@ -73,10 +72,10 @@ scraper$stop()
 
 ## Search URL Candidates
 
+Set `SCRAPING_APIKEY_BRAVE` in your environment or in `.Renviron` for local R sessions. `count` controls how many results Brave is asked to return per query, from 1 to 20.
+
 ```r
 library(taRantula)
-
-Sys.setenv(SCRAPING_APIKEY_BRAVE = "your_brave_search_key")
 
 queries <- data.frame(
   id = 1,
@@ -87,17 +86,13 @@ queries$query <- buildQuery(queries, selectCols = "term")
 cfg <- paramsBraveSearch(
   id_col = "id",
   query_col = "query",
+  count = 20,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet"),
   verbose = FALSE
 )
 
-urls <- searchURL(
-  cfg = cfg,
-  dat = queries,
-  file = NULL,
-  query_col = "query"
-)
+urls <- searchURL(cfg, queries)
 ```
 
 ## Production Deployment

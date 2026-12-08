@@ -410,8 +410,7 @@ params_manager <- R6::R6Class(
 #'
 #' @description
 #' `cfg_search` is an R6 class that inherits from
-#' [`params_manager`] and provides configuration management for
-#' performing Google Custom Search API and Brave Search API queries.
+#' [`params_manager`] and manages configuration for Brave Search queries.
 #'
 #' It handles:
 #'
@@ -422,7 +421,7 @@ params_manager <- R6::R6Class(
 #'
 #' @section Key Features:
 #' * Built-in defaults suitable for most scraping workflows
-#' * Support for API credentials (key + engine ID)
+#' * Support for Brave Search API credentials
 #' * Control over query frequency and batching
 #' * Control over which metadata fields to keep from API responses
 #' * Optional saving of results to disk
@@ -430,7 +429,7 @@ params_manager <- R6::R6Class(
 #' @docType class
 #' @keywords internal
 #' @format An `R6::R6Class` generator object.
-#' @rdname paramsGoogleSearch
+#' @rdname paramsBraveSearch
 #' @export
 cfg_search <- R6::R6Class(
   classname = "cfg_search",
@@ -447,38 +446,39 @@ cfg_search <- R6::R6Class(
     #' @param config_file (Optional) Path to a YAML configuration file.
     #'   Supported settings include:
     #'   * `path`: Directory where output data are stored.
-    #'   * `id_col`: Column name serving as a unique identifier for each entity (default: `"kz_z"`).
+    #'   * `id_col`: Column name serving as a unique identifier for each entity (default: `"ID"`).
     #'   * `query_col`: Column name containing the search queries. Must be created
     #'     via [buildQuery()] (default: `NULL`).
-    #'   * `print_every_n`: Positive integer. Interval for displaying progress
-    #'     messages (default: `100`).
-    #'   * `save_every_n`: Positive integer. Interval for saving intermediate
-    #'     results (default: `500`).
-    #'   * `provider`: Search API provider. One of `"google"` or `"brave"`.
+    #'   * `print_every_n`: Interval in queries for displaying progress
+    #'     messages. Set to `0` to disable these messages (default: `100`).
+    #'   * `save_every_n`: Interval in queries for saving intermediate
+    #'     results. Set to `0` to save only after the search (default: `500`).
+    #'   * `provider`: Search API provider (`"brave"`).
+    #'   * `count`: Number of results to request per query, from 1 to 20
+    #'     (default: `10`).
     #'   * `scrape_attributes`: Character vector. Specifies which data to extract
     #'     from results. One or more of: `"title"`, `"link"`, `"displayLink"`,
     #'     `"snippet"` (default: `c("link", "displayLink")`).
     #'   * `blacklisted_urls`: Character vector of domains or URLs to discard
-    #'     from Brave Search results using a temporary Goggles file. Ignored by
-    #'     Google Search (default: `NULL`).
+    #'     from Brave Search results through inline Goggles rules and local
+    #'     domain filtering (default: `NULL`).
     #'   * `verbose`: Logical. Should progress updates be printed to the
     #'     console? (default: `TRUE`).
     #'   * `max_queries`: Maximum queries allowed per 24-hour period. If reached,
-    #'     the process will pause until the 24-hour window resets (default: `10000`).
-    #'   * `max_query_rate`: Numeric. Maximum number of queries allowed per 100
-    #'     seconds (default: `100`).
+    #'     the search waits before sending another query. Set to `0` to disable
+    #'     the daily limit (default: `10000`).
+    #'   * `max_query_rate`: Maximum number of queries allowed per 100 seconds.
+    #'     Set to `0` to disable this limit (default: `100`).
     #'   * `file`: Filename (relative to `path`) for saving results. If `NULL`,
     #'     results are not written to disk. Uses [data.table::fwrite()]
     #'     internally.
     #'   * `overwrite`: Logical. If `TRUE`, existing files are overwritten. If `FALSE`,
     #'     existing data are loaded via [data.table::fread()] and new results are
     #'     appended. Ensure column names match when appending (default: `FALSE`).
-    #'   * `credentials`: A named list containing search API credentials. For
-    #'     Google, use `"key"` or `"SCRAPING_APIKEY_GOOGLE"` for the API Key,
-    #'     and `"engine"` or `"SCRAPING_ENGINE_GOOGLE"` for the Search Engine ID.
-    #'     For Brave, use `"key"` or `"SCRAPING_APIKEY_BRAVE"` for the API Key.
-    #'     If omitted, environment variables are used. See also [getGoogleCreds()]
-    #'     and [getBraveCreds()].
+    #'   * `credentials`: A named list with a Brave Search API key under `"key"`
+    #'     or `"SCRAPING_APIKEY_BRAVE"`. If omitted, [searchURL()] reads the key
+    #'     from the environment variable `SCRAPING_APIKEY_BRAVE` when it runs.
+    #'     See also [getBraveCreds()].
     #'
     #' @param path Path to the directory where project data are stored.
     #'   Overrides the `path` setting in `config_file`.
@@ -488,66 +488,10 @@ cfg_search <- R6::R6Class(
     #' @return A configured object of class `cfg_search`.
     #' @export
     initialize = function(config_file = NULL, path = tempdir(), ...) {
-      .update_search_envvars <- function(creds, provider = "google") {
-        if (is.null(creds) || length(creds) == 0) {
-          return(invisible(NULL))
-        }
-
-        provider <- tolower(provider)
-        if (!provider %in% c("google", "brave")) {
-          provider <- "google"
-        }
-
-        mm <- c(
-          "SCRAPING_APIKEY_GOOGLE" = "SCRAPING_APIKEY_GOOGLE",
-          "SCRAPING_ENGINE_GOOGLE" = "SCRAPING_ENGINE_GOOGLE",
-          "SCRAPING_APIKEY_BRAVE" = "SCRAPING_APIKEY_BRAVE"
-        )
-        if (provider == "brave") {
-          mm <- c(
-            "KEY" = "SCRAPING_APIKEY_BRAVE",
-            "BRAVE_KEY" = "SCRAPING_APIKEY_BRAVE",
-            mm
-          )
-        } else {
-          mm <- c(
-            "KEY" = "SCRAPING_APIKEY_GOOGLE",
-            "GOOGLE_KEY" = "SCRAPING_APIKEY_GOOGLE",
-            "ENGINE" = "SCRAPING_ENGINE_GOOGLE",
-            "CX" = "SCRAPING_ENGINE_GOOGLE",
-            "GOOGLE_ENGINE" = "SCRAPING_ENGINE_GOOGLE",
-            mm
-          )
-        }
-
-        nn <- toupper(names(creds))
-
-        # filter/remove non-valid inputs
-        idx <- nn %in% names(mm)
-        creds <- creds[idx]
-        nn <- nn[idx]
-        if (length(creds) == 0) {
-          return(invisible(NULL))
-        }
-
-        # set envvars
-        names(creds) <- mm[nn]
-        do.call(Sys.setenv, creds)
-        rlang::inform(glue::glue(
-          "Set/Updated environment variables for {glue::glue_collapse(names(creds), sep = ', ', last = ' and ')}."
-        ))
-        return(invisible(NULL))
-      }
-      provider_arg <- list(...)$provider
-      if (is.null(provider_arg)) {
-        provider_arg <- "google"
-      }
-      .update_search_envvars(creds = list(...)$credentials, provider = provider_arg)
       super$initialize(config_file, ..., path = path)
-
-      provider <- self$get("provider")
-      credentials <- self$get("credentials")
-      self$set("credentials", getSearchCreds(provider = provider, credentials = credentials))
+      config <- self$show_config()
+      private$.validate("provider", config$provider)
+      private$.validate("count", config$count)
     },
     #' @description
     #' Return the default configuration settings for Search.
@@ -559,18 +503,20 @@ cfg_search <- R6::R6Class(
     #' * `print_every_n` – progress message interval
     #' * `save_every_n` – save interval
     #' * `provider` – search API provider
+    #' * `count` – number of results to request per query
     #' * `scrape_attributes` – which search result fields to keep
     #' * `verbose` – print progress messages
     #' * `max_queries` – maximum queries per 24h
     #' * `max_query_rate` – queries per 100 seconds
     #' * `file` – output file (or `NULL`)
     #' * `overwrite` – overwrite output file or append
-    #' * `credentials` – list with provider credentials
+    #' * `credentials` – list with explicitly supplied credentials
     #' * `blacklisted_urls` – domains or URLs to discard for Brave Search
     defaults = function() {
       list(
         path = NULL,
-        provider = "google",
+        provider = "brave",
+        count = 10L,
         id_col = "ID",
         query_col = NULL,
         print_every_n = 100,
@@ -588,7 +534,6 @@ cfg_search <- R6::R6Class(
   ),
   private = list(
     .validate = function(key, value) {
-      # Specific checks for google api queries
       if (key %in% c("id_col")) {
         super$.req_string(
           x = value,
@@ -598,7 +543,14 @@ cfg_search <- R6::R6Class(
         super$.req_string(
           x = value,
           nm = key,
-          allowed = c("google", "brave")
+          allowed = "brave"
+        )
+      } else if (key == "count") {
+        super$.req_int(
+          x = value,
+          nm = key,
+          min_val = 1,
+          max_val = 20
         )
       } else if (key == "path") {
         super$.req_path(
@@ -643,85 +595,25 @@ cfg_search <- R6::R6Class(
   )
 )
 
-#' Create a [cfg_search] configuration object
-#'
-#' This utility function simplifies the creation of a [cfg_search] object.
-#' It supports optional configuration file loading and programmatic overrides.
-#'
-#' @param config_file Optional path to a YAML configuration file.
-#' @param path Path to a directory used for storing downloaded data.
-#'   Defaults to `tempdir()`.
-#' @param ... Additional named configuration overrides.
-#'   These take precedence over defaults and YAML configuration.
-#'
-#' @return A `cfg_search` object with `provider = "google"`.
-#' @export
-#' @rdname paramsGoogleSearch
-#' @examples
-#' # Create with defaults
-#' # in this case, Environment-Variables `SCRAPING_APIKEY_GOOGLE` and `SCRAPING_ENGINE_GOOGLE`
-#' # need to be set beforehand
-#' cfg <- paramsGoogleSearch()
-#'
-#' # Create with overrides
-#' cfg <- paramsGoogleSearch(
-#'   path = getwd(),
-#'   provider = "google",
-#'   credentials = list(
-#'     key = "my_google_apikey",
-#'     engine = "my-search-engine-id"
-#'   ),
-#'   verbose = FALSE
-#' )
-#'
-#' # Return the current configuration
-#' cfg$show_config()
-#'
-#' # Write current configuration to file
-#' f <- file.path(tempdir(), "config.yaml")
-#' cfg$export(f)
-#'
-#' # Load from exported config-file and override
-#' cfg <- paramsGoogleSearch(config_file = f, verbose = TRUE)
-#' try(file.remove(f))
-#'
-#' # Return the current configuration
-#' cfg$show_config()
-#'
-#' # Or a specific setting
-#' cfg$get("max_query_rate")
-#'
-#' # Update the configuration
-#' cfg$set("max_query_rate", 200)
-#' cfg$get("max_query_rate")
-paramsGoogleSearch <- function(config_file = NULL, path = tempdir(), ...) {
-  cfg_search$new(
-    config_file = config_file,
-    path = path,
-    provider = "google",
-    ...
-  )
-}
-
 #' Create a Brave Search configuration object
 #'
 #' This convenience wrapper creates a [cfg_search] object configured for
-#' the Brave Search API. It reads `SCRAPING_APIKEY_BRAVE` unless credentials are
-#' supplied explicitly.
+#' the Brave Search API. [searchURL()] uses `SCRAPING_APIKEY_BRAVE` when
+#' credentials are omitted from the configuration.
 #'
 #' @param config_file Optional path to a YAML configuration file.
 #' @param path Path to a directory used for storing downloaded data.
 #'   Defaults to `tempdir()`.
 #' @param ... Additional named configuration overrides.
-#'   For Brave Search, `blacklisted_urls` can be supplied as a character vector
-#'   of domains or URLs. These are written to a temporary `.goggle` file and sent
-#'   to the Brave API as an inline Goggle definition.
+#'   Use `count` to request 1 to 20 results per query (default: `10`).
+#'   Use `blacklisted_urls` to discard domains through inline Goggles rules
+#'   and local domain filtering.
 #'
 #' @return A `cfg_search` object with `provider = "brave"`.
 #' @export
 #' @examples
 #' cfg <- paramsBraveSearch(
-#'   credentials = list(key = "my_brave_apikey"),
+#'   count = 20,
 #'   blacklisted_urls = c("example.com", "https://spam.test/page"),
 #'   verbose = FALSE
 #' )
@@ -729,7 +621,6 @@ paramsBraveSearch <- function(config_file = NULL, path = tempdir(), ...) {
   cfg_search$new(
     config_file = config_file,
     path = path,
-    provider = "brave",
     ...
   )
 }

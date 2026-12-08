@@ -47,51 +47,61 @@ test_that("cfg_scraper R6 configuration and validation works", {
 })
 
 test_that("cfg_search specific validation works", {
-  env1 <- Sys.getenv("SCRAPING_APIKEY_GOOGLE")
-  env2 <- Sys.getenv("SCRAPING_ENGINE_GOOGLE")
-  env3 <- Sys.getenv("SCRAPING_APIKEY_BRAVE")
+  original_key <- Sys.getenv("SCRAPING_APIKEY_BRAVE", unset = NA_character_)
   on.exit({
-    Sys.setenv("SCRAPING_APIKEY_GOOGLE" = env1)
-    Sys.setenv("SCRAPING_ENGINE_GOOGLE" = env2)
-    Sys.setenv("SCRAPING_APIKEY_BRAVE" = env3)
+    if (is.na(original_key)) {
+      Sys.unsetenv("SCRAPING_APIKEY_BRAVE")
+    } else {
+      Sys.setenv(SCRAPING_APIKEY_BRAVE = original_key)
+    }
   })
 
-  Sys.setenv("SCRAPING_APIKEY_GOOGLE" = "mygoogleAPIKey")
-  Sys.setenv("SCRAPING_ENGINE_GOOGLE" = "mysearchEngineID")
-  Sys.setenv("SCRAPING_APIKEY_BRAVE" = "mybraveAPIKey")
-
-  gcfg <- paramsGoogleSearch(path = tempdir())
-
-  expect_equal(gcfg$get("max_queries"), 10000L)
-  expect_equal(gcfg$get("provider"), "google")
-  expect_equal(gcfg$get("credentials$key"), "mygoogleAPIKey")
-  expect_equal(gcfg$get("credentials$engine"), "mysearchEngineID")
+  Sys.setenv(SCRAPING_APIKEY_BRAVE = "mybraveAPIKey")
 
   bcfg <- paramsBraveSearch(path = tempdir())
+  expect_equal(bcfg$get("max_queries"), 10000L)
+  expect_equal(bcfg$get("count"), 10L)
   expect_equal(bcfg$get("provider"), "brave")
-  expect_equal(bcfg$get("credentials$key"), "mybraveAPIKey")
+  expect_identical(bcfg$get("credentials"), list())
+  expect_identical(getBraveCreds()$key, "mybraveAPIKey")
   expect_null(bcfg$get("blacklisted_urls"))
   expect_silent(bcfg_quiet <- paramsBraveSearch(path = tempdir(), verbose = FALSE))
   expect_equal(bcfg_quiet$get("provider"), "brave")
   bcfg_blacklist <- paramsBraveSearch(
     path = tempdir(),
+    count = 20,
     blacklisted_urls = c("example.com", "https://spam.test/page"),
     verbose = FALSE
   )
+  expect_equal(bcfg_blacklist$get("count"), 20L)
   expect_equal(
     bcfg_blacklist$get("blacklisted_urls"),
     c("example.com", "https://spam.test/page")
   )
 
-  # Test enum-like validation for scrape_attributes
-  expect_error(gcfg$set("scrape_attributes", "invalid_attr"))
-  gcfg$set("scrape_attributes", c("title", "link"))
-  expect_equal(gcfg$get("scrape_attributes"), c("title", "link"))
+  bcfg_explicit <- paramsBraveSearch(credentials = list(key = "explicit-key"))
+  expect_identical(getBraveCreds(bcfg_explicit$get("credentials"))$key, "explicit-key")
+  expect_identical(Sys.getenv("SCRAPING_APIKEY_BRAVE"), "mybraveAPIKey")
 
-  # Test integer range
-  expect_error(gcfg$set("max_query_rate", -5))
-  expect_error(gcfg$set("provider", "bing"))
-  expect_error(gcfg$set("blacklisted_urls", 1))
+  expect_error(bcfg$set("scrape_attributes", "invalid_attr"))
+  bcfg$set("scrape_attributes", c("title", "link"))
+  expect_equal(bcfg$get("scrape_attributes"), c("title", "link"))
+
+  expect_error(bcfg$set("max_query_rate", -5))
+  expect_error(bcfg$set("provider", "google"), "must be one of 'brave'")
+  expect_error(bcfg$set("blacklisted_urls", 1))
+  expect_error(paramsBraveSearch(count = 0), "must be >= 1")
+  expect_error(paramsBraveSearch(count = 21), "must be <= 20")
+  expect_error(paramsBraveSearch(count = 1.5), "must be an integerish number")
+
+  config_file <- tempfile(fileext = ".yaml")
+  on.exit(unlink(config_file), add = TRUE)
+  yaml::write_yaml(list(count = 5), config_file)
+  expect_equal(paramsBraveSearch(config_file, verbose = FALSE)$get("count"), 5)
+  yaml::write_yaml(list(count = 25), config_file)
+  expect_error(paramsBraveSearch(config_file, verbose = FALSE), "must be <= 20")
+  yaml::write_yaml(list(provider = "google"), config_file)
+  expect_error(paramsBraveSearch(config_file, verbose = FALSE), "must be one of 'brave'")
 })
 
 test_that("YAML export and round-trip loading works", {
