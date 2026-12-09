@@ -28,8 +28,12 @@ reference:
       - buildQuery
       - searchURL
       - searchOwi
+      - runOwiSliceQuery
       - getBraveCreds
 
+  - title: "Internal helpers"
+    contents:
+      - .get_scraped_urls
 
 # Configure Articles (Vignettes)
 articles:
