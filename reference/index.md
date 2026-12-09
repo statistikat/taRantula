@@ -15,13 +15,20 @@ The main engines for web data extraction.
 
 Defining parameters for Scraping/Search Jobs
 
-- [`paramsGoogleSearch()`](https://statistikat.github.io/taRantula/reference/paramsGoogleSearch.md)
-  : Google Search Configuration Class
+- [`paramsBraveSearch()`](https://statistikat.github.io/taRantula/reference/paramsBraveSearch.md)
+  : Search API Configuration Class
 - [`buildQuery()`](https://statistikat.github.io/taRantula/reference/buildQuery.md)
   : Build Encoded Search Queries
-- [`runGoogleSearch()`](https://statistikat.github.io/taRantula/reference/runGoogleSearch.md)
-  : Run Google Search Workflow
 - [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
-  : Search Google for Business URLs
-- [`getGoogleCreds()`](https://statistikat.github.io/taRantula/reference/getGoogleCreds.md)
-  : Retrieve Google Search Credentials
+  : Search for Business URLs
+- [`searchOwi()`](https://statistikat.github.io/taRantula/reference/searchOwi.md)
+  : Search keyword occurrences in OWI output
+- [`runOwiSliceQuery()`](https://statistikat.github.io/taRantula/reference/runOwiSliceQuery.md)
+  : Run an OWI query slice
+- [`getBraveCreds()`](https://statistikat.github.io/taRantula/reference/getBraveCreds.md)
+  : Retrieve Brave Search Credentials
+
+## Internal helpers
+
+- [`.get_scraped_urls()`](https://statistikat.github.io/taRantula/reference/dot-get_scraped_urls.md)
+  : Retrieve Scraped URLs from a DuckDB Database

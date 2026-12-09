@@ -1,10 +1,11 @@
 # UrlScraper R6 Class for Parallel Web Scraping with Selenium
 
-The `UrlScraper` R6 class provides a high‑level framework for scraping a
-list of URLs using multiple parallel Selenium (or non‑Selenium) workers.
-It manages scraping state, progress, snapshots, logs, and respects
-`robots.txt` rules. Results and logs are stored in an internal DuckDB
-database.
+The `UrlScraper` R6 class provides a framework for scraping lists of
+URLs using multiple parallel Selenium (or httr2-Fallback) workers. It
+manages the scraping state, progress, snapshots, and logs, while
+ensuring `robots.txt` rules are followed. Metadata and logs are stored
+in an internal DuckDB database, while the scraped HTML sources are saved
+in compressed `parquet` files.
 
 ## Format
 
@@ -12,16 +13,18 @@ An R6 class generator of class `UrlScraper`.
 
 ## Overview
 
-The `UrlScraper` class is designed for robust, resumable web scraping
-workflows. Its key features include:
+The `UrlScraper` class is designed for robust and resumable web
+scraping. Its key features include:
 
 - Parallel scraping of URLs via multiple Selenium workers
 
-- Persistent storage of results, logs, and extracted links in DuckDB
+- Persistent storage of results and links in DuckDB
 
-- Automatic snapshotting and recovery of partially processed chunks
+- Efficient storage of HTML sources in compressed `parquet` files
 
-- Respecting `robots.txt` rules via pre‑checks on domains
+- Automatic snapshotting and recovery of processed chunks
+
+- Respecting `robots.txt` rules per domain
 
 - Convenience helpers for querying results, logs, and extracted links
 
@@ -81,7 +84,8 @@ and related helpers.
 
 - `update_urls(urls, force = FALSE)` – add new URLs to the queue
 
-- `results(filter = NULL)` – extract scraping results
+- `results(filter = NULL, with_src = TRUE)` – extract scraping results
+  with/without sources
 
 - `logs(filter = NULL)` – extract log entries
 
@@ -98,6 +102,19 @@ and related helpers.
 - [`close()`](https://rdrr.io/r/base/connections.html) – clean up
   snapshots and close database connections
 
+## Active bindings
+
+- `url_info`:
+
+  A list containing aggregated statistics of the crawl process. Provides
+  the total count of URLs, as well as counts for successful scrapes,
+  failed domain checks, failed scraping attempts, and pending URLs.
+
+- `urls_todo`:
+
+  A character vector of unique URLs currently marked with the 'todo'
+  status in the database. These are URLs that need to be scraped.
+
 ## Methods
 
 ### Public methods
@@ -107,6 +124,8 @@ and related helpers.
 - [`UrlScraper$scrape()`](#method-UrlScraper-scrape)
 
 - [`UrlScraper$update_urls()`](#method-UrlScraper-update_urls)
+
+- [`UrlScraper$remove_urls()`](#method-UrlScraper-remove_urls)
 
 - [`UrlScraper$results()`](#method-UrlScraper-results)
 
@@ -154,7 +173,7 @@ present, and configures progress handlers.
 
   - `stop_file` – path to the stop signal file.
 
-  - `urls_todo` – character vector of URLs still to be scraped.
+  - `urls` – character vector of URLs still to be scraped.
 
   - `selenium` – list of Selenium settings (host, port, workers, etc.).
 
@@ -174,13 +193,20 @@ Scrape all remaining URLs using parallel workers.
 
 #### Usage
 
-    UrlScraper$scrape()
+    UrlScraper$scrape(batch_size = 2000)
+
+#### Arguments
+
+- `batch_size`:
+
+  (integerish) Maximum number of URLs to process per iteration before
+  merging results.
 
 #### Details
 
 This method orchestrates the parallel scraping process:
 
-- Re‑initializes storage and processes any existing snapshots or logs.
+- Re-initializes storage and processes any existing snapshots or logs.
 
 - Computes the set of URLs still to scrape.
 
@@ -188,16 +214,16 @@ This method orchestrates the parallel scraping process:
 
 - Sets up a parallel plan via the `future` framework.
 
-- Starts multiple Selenium (or non‑Selenium) sessions.
+- Starts multiple Selenium (or non-Selenium) sessions.
 
 - Distributes URLs across workers and tracks global progress.
 
 - Cleans up snapshots/logs and updates internal URL state after
   scraping.
 
-If a stop‑file is detected (see
+If a stop-file is detected (see
 [`stop()`](https://rdrr.io/r/base/stop.html)), scraping is aborted
-before starting. Workers themselves will also honor the stop‑file to
+before starting. Workers themselves will also honor the stop-file to
 terminate gracefully after finishing the current URL.
 
 #### Returns
@@ -249,13 +275,40 @@ The `UrlScraper` object (invisibly).
 
 ------------------------------------------------------------------------
 
+### `UrlScraper$remove_urls()`
+
+Remove pending URLs from the queue.
+
+#### Usage
+
+    UrlScraper$remove_urls(urls)
+
+#### Arguments
+
+- `urls`:
+
+  A character vector of URLs to remove from the pending queue.
+
+#### Details
+
+This method deletes URLs from the database that match the provided
+vector and currently have a status of "todo" (added but not yet
+processed). URLs that have already been scraped or failed validation
+remain untouched.
+
+#### Returns
+
+The `UrlScraper` object (invisibly).
+
+------------------------------------------------------------------------
+
 ### `UrlScraper$results()`
 
 Extract scraping results from the internal database.
 
 #### Usage
 
-    UrlScraper$results(filter = NULL)
+    UrlScraper$results(filter = NULL, with_src = TRUE)
 
 #### Arguments
 
@@ -264,6 +317,13 @@ Extract scraping results from the internal database.
   Optional character string with a SQL‑like `WHERE` condition (without
   the `WHERE` keyword), e.g. `"url LIKE 'https://example.com/%'"`. If
   `NULL` (default), all rows from the `results` table are returned.
+
+- `with_src`:
+
+  (Logical); if `TRUE` (default), the result also contains the scraped
+  sources (column `src`) of the scraped websites; else in column
+  `file_path` the path to the local `parquet` Files, in which results
+  are returned.
 
 #### Returns
 
@@ -309,9 +369,17 @@ Extract scraped links from the internal database.
   the `WHERE` keyword). If `NULL` (default), all rows from the `links`
   table are returned.
 
+#### Details
+
+This method retrieves links from the database view, which is populated
+based on the underlying parquet data. Once the raw link data is
+retrieved, the function iteratively computes and appends the
+hierarchical depth (level) for each URL relative to the root pages.
+
 #### Returns
 
-A `data.table` containing the extracted links.
+A `data.table` containing the extracted links with associated depth
+levels.
 
 ------------------------------------------------------------------------
 
@@ -368,8 +436,7 @@ Extract text from scraped HTML using a regular expression.
     pattern contains `(?<name>...)`), or
 
   - An integer specifying the index of the capture group to return. If
-    `NULL` (default), the behavior is delegated to
-    [`.extract_regex()`](https://statistikat.github.io/taRantula/reference/dot-extract_regex.md)
+    `NULL` (default), the behavior is delegated to `.extract_regex()`
     and may return all groups depending on its implementation.
 
 - `filter_links`:
@@ -404,8 +471,7 @@ contact or imprint pages).
 
 #### Returns
 
-A `data.table` (or similar object) returned by
-[`.extract_regex()`](https://statistikat.github.io/taRantula/reference/dot-extract_regex.md),
+A `data.table` (or similar object) returned by `.extract_regex()`,
 typically containing the matched text and the corresponding URLs.
 
 ------------------------------------------------------------------------
@@ -446,14 +512,15 @@ This method performs the following clean‑up steps:
 
 - Processes any remaining snapshots and logs.
 
-- Deletes the snapshot directory (if it exists).
+- Deletes the snapshot directory if it exists.
 
 - Opens a DuckDB connection to the configured `db_file` and disconnects
   it with `shutdown = TRUE`.
 
 It is good practice to call
 [`close()`](https://rdrr.io/r/base/connections.html) once you are done
-with a `UrlScraper` instance.
+with a `UrlScraper` instance, or rely on the automatic `finalize()`
+method.
 
 #### Returns
 
@@ -494,10 +561,11 @@ scraper <- UrlScraper$new(config = cfg)
 scraper$scrape()
 
 # Retrieve results as a data.table
-results_dt <- scraper$results()
+results_dt <- scraper$results() # per default with sources
+scraper$results(with_src = FALSE) # only metadata and path to result-files
 
 # Retrieve logs and links
-logs_dt  <- scraper$logs()
+logs_dt <- scraper$logs()
 links_dt <- scraper$links()
 
 # Add new URLs to be scraped (only those not already in the DB)

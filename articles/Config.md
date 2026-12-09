@@ -1,9 +1,8 @@
 # Configuration Management with \`params_manager\`
 
-The `taRantula` package uses a robust, `R6`-based configuration system
-for both scraping-jobs as well as Jobs based on Google Custom Search.
-This ensures that parameters are validated before scraping begins,
-reducing the risk of runtime errors in long-running parallel jobs.
+The `taRantula` package uses an `R6`-based configuration system for
+scraping and Brave Search jobs. It validates configuration values before
+a job runs.
 
 ## The Configuration Hierarchy
 
@@ -59,23 +58,30 @@ cfg$set("robots$check", FALSE)
 
 ------------------------------------------------------------------------
 
-## Using the Configuration for a Google Custom Search
+## Using the Configuration for Brave Search
 
-The Google Search configuration which can be initialized with function
-`paramsGoogleSearch` is more streamlined, focusing on API limits and
-result attributes.
+Initialize the search configuration with
+[`paramsBraveSearch()`](https://statistikat.github.io/taRantula/reference/paramsBraveSearch.md).
+The `count` setting controls how many results to request per query, from
+1 to 20. Use `blacklisted_urls` to discard domains from results through
+inline Brave Goggles rules and local domain filtering.
+[`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
+reads `SCRAPING_APIKEY_BRAVE` when it runs.
 
 ``` r
 
-# Set up a Google Search task
-gcfg <- paramsGoogleSearch(
-  path = "~/google_results",
-  max_queries = 500,
-  scrape_attributes = c("link", "snippet") # Only keep specific fields
+# Set up a Brave Search task with a URL blacklist
+bcfg <- paramsBraveSearch(
+  id_col = "id",
+  query_col = "query",
+  count = 20,
+  blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
+  scrape_attributes = c("title", "link", "displayLink", "snippet"),
+  verbose = FALSE
 )
 
 # Current state
-gcfg$show_config()
+bcfg$show_config()
 ```
 
 ------------------------------------------------------------------------

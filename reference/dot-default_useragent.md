@@ -1,7 +1,7 @@
 # Default User‑Agent String
 
 Provides a default desktop Safari‑style user‑agent string for both
-Selenium and `httr` requests when no custom value is supplied.
+Selenium and `httr2` requests when no custom value is supplied.
 
 ## Usage
 

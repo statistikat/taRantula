@@ -7,7 +7,7 @@ generic web scraper.
 
 It is designed for Selenium-based scraping workflows with integrated
 `robots.txt` checks and also supports
-[`httr::GET()`](https://httr.r-lib.org/reference/GET.html)-based
+[`httr2::request()`](https://httr2.r-lib.org/reference/request.html)-based
 scraping.
 
 Convenience constructor for creating a `cfg_scraper` object. It supports
@@ -73,8 +73,9 @@ The default configuration contains the following top-level entries:
 
 - `robots` – List with `robots.txt`-related settings
 
-- `httr` – List of options for
-  [`httr::GET()`](https://httr.r-lib.org/reference/GET.html) calls
+- `httr2` – List of options for
+  [`httr2::request()`](https://httr2.r-lib.org/reference/request.html)
+  calls
 
 - `selenium` – List with Selenium-related configuration
 
@@ -165,8 +166,8 @@ the configured `selenium$user_agent`.
       queries; default
       [`.default_useragent()`](https://statistikat.github.io/taRantula/reference/dot-default_useragent.md).
 
-  - `httr` (list): Configuration for
-    [`httr::GET()`](https://httr.r-lib.org/reference/GET.html)-based
+  - `httr2` (list): Configuration for
+    [`httr2::request()`](https://httr2.r-lib.org/reference/request.html)-based
     requests:
 
     - `user_agent` (character): User agent string; default
@@ -255,11 +256,11 @@ cfg <- paramsScraper(base_dir = tempdir(), project = "my-project")
 # Write current configuration to file
 f <- tempfile(fileext = ".yaml")
 cfg$export(f)
-#> ℹ Current configuration for 'cfg_scraper' written to '/tmp/Rtmp8slEgN/file1b5074f3c4cf.yaml'.
+#> ℹ Current configuration for 'cfg_scraper' written to '/tmp/Rtmpp7Tnbu/file1caa23ae0f60.yaml'.
 
 # Load from exported config-file and override
 cfg <- paramsScraper(config_file = f, project = "some-other-proj")
-#> ℹ Configuration loaded from '/tmp/Rtmp8slEgN/file1b5074f3c4cf.yaml' for cfg_scraper
+#> ℹ Configuration loaded from '/tmp/Rtmpp7Tnbu/file1caa23ae0f60.yaml' for cfg_scraper
 try(file.remove(f))
 #> [1] TRUE
 
@@ -269,7 +270,7 @@ cfg$show_config()
 #> [1] "some-other-proj"
 #> 
 #> $base_dir
-#> [1] "/tmp/Rtmp8slEgN/file1b505703250/reference"
+#> [1] "/tmp/Rtmpp7Tnbu/file1caa2525307a/reference"
 #> 
 #> $urls
 #> list()
@@ -285,12 +286,12 @@ cfg$show_config()
 #> [1] 1
 #> 
 #> $robots$robots_user_agent
-#> [1] "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+#> [1] "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 #> 
 #> 
-#> $httr
-#> $httr$user_agent
-#> [1] "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+#> $httr2
+#> $httr2$user_agent
+#> [1] "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 #> 
 #> 
 #> $selenium
@@ -310,30 +311,31 @@ cfg$show_config()
 #> [1] "chrome"
 #> 
 #> $selenium$user_agent
-#> [1] "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+#> [1] "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+#> 
+#> $selenium$pageLoadStrategy
+#> [1] "eager"
 #> 
 #> $selenium$ecaps
 #> $selenium$ecaps$args
-#>  [1] "--headless"                                                                                                                       
-#>  [2] "--enable-automation"                                                                                                              
-#>  [3] "--disable-gpu"                                                                                                                    
-#>  [4] "--no-sandbox"                                                                                                                     
-#>  [5] "--start-maximized"                                                                                                                
-#>  [6] "--disable-infobars"                                                                                                               
-#>  [7] "--disk-cache-size=400000000"                                                                                                      
-#>  [8] "--disable-browser-side-navigation"                                                                                                
-#>  [9] "--disable-blink-features"                                                                                                         
-#> [10] "--window-size=1080,1920"                                                                                                          
-#> [11] "--disable-popup-blocking"                                                                                                         
-#> [12] "--disable-dev-shm-usage"                                                                                                          
-#> [13] "--lang=de"                                                                                                                        
-#> [14] "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-#> [15] "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+#>  [1] "--headless"                                                                                                        
+#>  [2] "--enable-automation"                                                                                               
+#>  [3] "--disable-gpu"                                                                                                     
+#>  [4] "--no-sandbox"                                                                                                      
+#>  [5] "--start-maximized"                                                                                                 
+#>  [6] "--disable-infobars"                                                                                                
+#>  [7] "--disk-cache-size=400000000"                                                                                       
+#>  [8] "--disable-browser-side-navigation"                                                                                 
+#>  [9] "--disable-blink-features=AutomationControlled"                                                                     
+#> [10] "--window-size=1080,1920"                                                                                           
+#> [11] "--disable-popup-blocking"                                                                                          
+#> [12] "--lang=de"                                                                                                         
+#> [13] "--proxy-server='direct://'"                                                                                        
+#> [14] "--proxy-bypass-list=*"                                                                                             
+#> [15] "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+#> [16] "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 #> 
 #> $selenium$ecaps$prefs
-#> $selenium$ecaps$prefs$PageLoadStrategy
-#> [1] "eager"
-#> 
 #> $selenium$ecaps$prefs$profile.default_content_settings.popups
 #> [1] 0
 #> 

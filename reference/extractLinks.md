@@ -23,6 +23,12 @@ extractLinks(doc, baseurl, keep_links = NULL)
   Character string representing the URL from which the document
   originated. Used to resolve relative links and filter domains.
 
+- keep_links:
+
+  Optional character vector. If provided, overrides the standard boolean
+  filtering by retaining links that match these specific invalidation
+  categories (e.g., "duplicate" or "anker point"). Defaults to NULL.
+
 ## Value
 
 A `data.table` containing the following columns:
@@ -32,8 +38,6 @@ A `data.table` containing the following columns:
 - `label` – Link text extracted from the anchor element
 
 - `source_url` – The originating page from which links were extracted
-
-- `level` – Extraction depth (always 0 for this function)
 
 - `scraped_at` – Timestamp of extraction
 
@@ -62,10 +66,7 @@ meaningful, navigable hyperlinks are desired. The function:
 ``` r
 html <- "<html><body><a href='/about'>About</a></body></html>"
 extractLinks(html, baseurl = "https://example.com")
-#>                         href  label          source_url level
-#>                       <char> <char>              <char> <num>
-#> 1: https://example.com/about  About https://example.com     0
-#>             scraped_at
-#>                 <POSc>
-#> 1: 2026-08-24 12:00:51
+#>                         href  label          source_url          scraped_at
+#>                       <char> <char>              <char>              <POSc>
+#> 1: https://example.com/about  About https://example.com 2026-12-09 19:43:38
 ```

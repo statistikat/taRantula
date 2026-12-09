@@ -2,7 +2,7 @@
 
 Constructs URL‑encoded search queries from selected columns in a data
 frame or data table. This function is typically used to prepare query
-strings for the Google Custom Search API.
+strings for search APIs.
 
 ## Usage
 
@@ -31,5 +31,9 @@ downstream checks.
 ## Examples
 
 ``` r
-## Example usage will be added later
+dat <- data.frame(
+  company = "Statistik Austria",
+  address = "Guglgasse 13, 1110 Wien"
+)
+dat$query <- buildQuery(dat, selectCols = c("company", "address"))
 ```

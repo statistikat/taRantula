@@ -1,8 +1,7 @@
 # Retrieve Scraped URLs from a DuckDB Database
 
-This function reads previously scraped URLs from a DuckDB database file.
-It returns a data frame containing the original URLs and any
-corresponding redirect URLs stored in the `results` table.
+Reads successfully scraped URLs from the results table of a DuckDB
+database.
 
 ## Usage
 
@@ -14,28 +13,16 @@ corresponding redirect URLs stored in the `results` table.
 
 - db_file:
 
-  Character string specifying the path to the DuckDB database file. If
-  the file does not exist, `NULL` is returned.
+  Character path to the DuckDB database file.
 
 ## Value
 
-- `NULL` if the database file does not exist.
-
-- An empty character vector if the table `results` is not available.
-
-- A data frame with the columns `url` and `url_redirect` otherwise.
+A data frame with the columns url, url_actual, and status. Returns an
+empty data frame if the database file or the results table is missing.
 
 ## Details
 
-The function safely opens the DuckDB database in read‑only mode and
-ensures that the connection is properly closed upon exit. Only the table
-`results` is queried. If the table is missing, no error is thrown.
-
-## Examples
-
-``` r
-if (FALSE) { # \dontrun{
-# Load previously scraped URLs
-scraped <- .get_scraped_urls("my_scraper_db.duckdb")
-} # }
-```
+This function establishes a read-only connection to the database and
+extracts metadata for URLs that have been processed successfully. It
+returns a data frame containing the requested URL fields. The connection
+is automatically terminated upon exit to ensure database integrity.
