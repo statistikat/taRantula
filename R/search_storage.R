@@ -67,8 +67,13 @@ initialize_search_tables <- function(con) {
       query_id VARCHAR NOT NULL,
       attempted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       http_status INTEGER,
-      error_code VARCHAR
+      error_code VARCHAR,
+      page_offset INTEGER DEFAULT 0
     )")
+  # Databases created before pagination contain only first-page attempts.
+  if (!"page_offset" %in% DBI::dbListFields(con, "search_attempts")) {
+    DBI::dbExecute(con, "ALTER TABLE search_attempts ADD COLUMN page_offset INTEGER DEFAULT 0")
+  }
   DBI::dbExecute(con, "
     CREATE TABLE IF NOT EXISTS search_candidates (
       query_id VARCHAR NOT NULL,
@@ -84,8 +89,12 @@ initialize_search_tables <- function(con) {
 prepare_search <- function(con, ids, queries, params, goggles, file, credentials) {
   # Derive the identity from exactly the result-affecting request parameters.
   # Scheduling options and the subscription token never enter the database.
-  settings <- brave_search_params("", goggles, params$count)
+  settings <- brave_search_params("", goggles, config = params)
   settings$q <- NULL
+  # Preserve the identity of existing single-page jobs. Brave previously
+  # applied spellcheck by default and the client only fetched offset zero.
+  if (settings$spellcheck) settings$spellcheck <- NULL
+  if (params$max_pages > 1L) settings$max_pages <- as.integer(params$max_pages)
   settings$provider <- params$provider
   settings$id_col <- params$id_col
   settings$fields <- sort(params$scrape_attributes, method = "radix")
@@ -128,10 +137,10 @@ prepare_search <- function(con, ids, queries, params, goggles, file, credentials
   })
 }
 
-record_search_attempt <- function(con, query_id, http_status, error_code) {
+record_search_attempt <- function(con, query_id, http_status, error_code, page_offset) {
   DBI::dbExecute(con, "
-    INSERT INTO search_attempts (query_id, http_status, error_code) VALUES (?, ?, ?)",
-    params = list(query_id, http_status, error_code))
+    INSERT INTO search_attempts (query_id, http_status, error_code, page_offset)
+    VALUES (?, ?, ?, ?)", params = list(query_id, http_status, error_code, page_offset))
 }
 
 save_search_result <- function(con, query_id, urls, raw_count) {
@@ -205,6 +214,11 @@ import_search_csv <- function(con, file, ids, params) {
   legacy_ids <- c(saved_ids, empty_ids)
   if (any(!legacy_ids %in% search_id_text(ids))) {
     rlang::abort("Include all saved IDs in the first search to migrate this legacy CSV.")
+  }
+  # Older CSVs were always generated with these fixed request settings.
+  if (params$country != "AT" || params$search_lang != "de" || params$ui_lang != "de-AT" ||
+      !params$spellcheck || params$max_pages != 1L) {
+    return(invisible(NULL))
   }
 
   empty_ids <- setdiff(empty_ids, saved_ids)

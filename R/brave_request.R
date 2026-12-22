@@ -1,15 +1,49 @@
+brave_search_defaults <- function() {
+  list(
+    country = "AT", search_lang = "de", ui_lang = "de-AT",
+    count = 10L, max_pages = 1L, spellcheck = TRUE,
+    max_retries = 3L, timeout = 30
+  )
+}
+
+# Supported Web Search codes in https://api-dashboard.search.brave.com/openapi.json
+# (country, GeneralLanguage, MarketCodes). These are subsets of the ISO codes.
+brave_locale_codes <- list(
+  country = c(
+    "AR", "AU", "AT", "BE", "BR", "CA", "CL", "DK", "FI", "FR", "DE", "GR", "HK",
+    "IN", "ID", "IT", "JP", "KR", "MY", "MX", "NL", "NZ", "NO", "CN", "PL", "PT",
+    "PH", "RU", "SA", "ZA", "ES", "SE", "CH", "TW", "TR", "GB", "US", "ALL"
+  ),
+  search_lang = c(
+    "ar", "eu", "bn", "bg", "ca", "zh-hans", "zh-hant", "hr", "cs", "da", "nl",
+    "en", "en-gb", "et", "fi", "fr", "gl", "de", "el", "gu", "he", "hi", "hu",
+    "is", "it", "ja", "jp", "kn", "ko", "lv", "lt", "ms", "ml", "mr", "nb", "pl",
+    "pt-br", "pt-pt", "pa", "ro", "ru", "sr", "sk", "sl", "es", "sv", "ta", "te",
+    "th", "tr", "uk", "vi"
+  ),
+  ui_lang = c(
+    "es-AR", "en-AU", "de-AT", "nl-BE", "fr-BE", "pt-BR", "en-CA", "fr-CA",
+    "es-CL", "da-DK", "fi-FI", "fr-FR", "de-DE", "el-GR", "zh-HK", "en-IN",
+    "en-ID", "it-IT", "ja-JP", "ko-KR", "en-MY", "es-MX", "nl-NL", "en-NZ",
+    "no-NO", "zh-CN", "pl-PL", "en-PH", "ru-RU", "en-ZA", "es-ES", "sv-SE",
+    "fr-CH", "de-CH", "zh-TW", "tr-TR", "en-GB", "en-US", "es-US"
+  )
+)
+
 query_brave_search_api <- function(
   query,
   creds,
   goggles = NULL,
-  count = 10L,
-  on_attempt = NULL
+  count = config$count,
+  on_attempt = NULL,
+  config = brave_search_defaults(),
+  offset = 0L
 ) {
   if (is.null(on_attempt)) {
     on_attempt <- function(http_status, error_code) NULL
   }
-  params <- brave_search_params(query, goggles, count)
-  max_tries <- 4L
+  params <- brave_search_params(query, goggles, count, config, offset)
+  max_tries <- 1 + config$max_retries
   retries <- 0L
   request <- httr2::request("https://api.search.brave.com/res/v1/web/search") |>
     httr2::req_headers(
@@ -17,7 +51,7 @@ query_brave_search_api <- function(
       "X-Subscription-Token" = creds$key,
       .redact = "X-Subscription-Token"
     ) |>
-    httr2::req_timeout(30) |>
+    httr2::req_timeout(config$timeout) |>
     httr2::req_retry(
       max_tries = max_tries,
       is_transient = function(response) {
@@ -38,6 +72,7 @@ query_brave_search_api <- function(
     httr2::req_error(is_error = function(response) FALSE)
 
   if (is.null(goggles)) {
+    params$spellcheck <- if (params$spellcheck) "true" else "false"
     params$text_decorations <- "false"
     request <- do.call(httr2::req_url_query, c(list(request), params))
   } else {
@@ -74,10 +109,15 @@ valid_brave_response <- function(body) {
     return(FALSE)
   }
 
+  query <- body[["query"]]
+  if (!is.null(query)) {
+    if (!is.list(query)) return(FALSE)
+    more <- query[["more_results_available"]]
+    if (!is.null(more) && !rlang::is_bool(more)) return(FALSE)
+  }
   web <- body[["web"]]
   if (is.null(web)) {
     # Brave can omit web results entirely when the query returned no matches.
-    query <- body[["query"]]
     return(is.list(query) && identical(query[["more_results_available"]], FALSE))
   }
   if (!is.list(web)) {
@@ -106,16 +146,19 @@ valid_brave_response <- function(body) {
   }, logical(1)))
 }
 
-brave_search_params <- function(query, goggles = NULL, count = 10L) {
+brave_search_params <- function(
+  query, goggles = NULL, count = config$count, config = brave_search_defaults(), offset = 0L
+) {
   params <- list(
     q = urltools::url_decode(as.character(query)),
-    country = "AT",
-    search_lang = "de",
-    ui_lang = "de-AT",
-    count = count,
-    offset = 0,
+    country = config$country,
+    search_lang = config$search_lang,
+    ui_lang = config$ui_lang,
+    count = as.integer(count),
+    offset = offset,
     result_filter = "web",
-    text_decorations = FALSE
+    text_decorations = FALSE,
+    spellcheck = config$spellcheck
   )
   if (!is.null(goggles)) {
     params$goggles <- goggles

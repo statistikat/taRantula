@@ -13,12 +13,22 @@
 #'
 #' With `overwrite = FALSE`, a completed search is reused when its ID, query
 #' text, and result settings match. Changing the query, requested fields,
-#' count, or excluded domains creates a new version. The database retains
+#' locale, spellcheck, page size, page limit or excluded domains creates a
+#' new version. Timeout and retry changes reuse completed searches. DuckDB retains
 #' earlier versions. A failed or pending search is retried on the next call.
 #' With `overwrite = TRUE`, the three search tables are cleared for a fresh job.
 #'
+#' The default is one page. With `max_pages > 1`, a non-empty page is followed
+#' by another request only if Brave reports more results. Each page counts
+#' toward the configured query limits. Repeated URLs on later pages are
+#' skipped. Positions start at `offset * count + 1` on each page and retain
+#' gaps from short pages, exclusions and duplicates. Candidates are committed
+#' together once all requested pages succeed. A failed page leaves the whole
+#' query retryable from its first page.
+#'
 #' `search_queries` records each query's status, raw and retained counts, and
-#' timestamps. `search_attempts` records HTTP status and error codes per attempt.
+#' timestamps. `search_attempts` records the zero-based page offset, HTTP status
+#' and error code per attempt.
 #' `search_candidates` stores the requested fields and original Brave ranks.
 #' Join the tables on `query_id`. Successful searches with no hits (`no_hits`)
 #' and those with every candidate excluded locally (`all_filtered`) are complete.
@@ -127,11 +137,13 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
     rlang::inform(glue::glue("Sending {nrow(pending)} pending queries..."))
   }
 
-  sent_at <- numeric(nrow(pending))
-  last_exported_row <- 0L
-  for (q in seq_len(nrow(pending))) {
-    rate_reset <- search_limit_reset(sent_at, q, params$max_query_rate, 100)
-    daily_reset <- search_limit_reset(sent_at, q, params$max_queries, 86400)
+  # Throttle page requests across the entire job, including follow-up pages.
+  sent_at <- numeric(nrow(pending) * params$max_pages)
+  request_index <- 0L
+  before_page <- function() {
+    request_index <<- request_index + 1L
+    rate_reset <- search_limit_reset(sent_at, request_index, params$max_query_rate, 100)
+    daily_reset <- search_limit_reset(sent_at, request_index, params$max_queries, 86400)
     wait_time <- max(rate_reset, daily_reset) - as.numeric(Sys.time())
     if (wait_time > 0) {
       if (params$verbose) {
@@ -142,20 +154,25 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
       Sys.sleep(wait_time)
     }
 
-    sent_at[q] <- as.numeric(Sys.time())
+    sent_at[request_index] <<- as.numeric(Sys.time())
+  }
+
+  last_exported_row <- 0L
+  for (q in seq_len(nrow(pending))) {
     query_id <- pending$query_id[q]
     tryCatch({
-      response <- query_brave_search_api(
+      result <- brave_search_pages(
         query = queries[pending$row_no[q]],
         creds = job$creds,
+        params = params,
         goggles = goggles,
-        count = params$count,
-        on_attempt = function(http_status, error_code) {
-          record_search_attempt(con, query_id, http_status, error_code)
+        blocked_domains = blocked_domains,
+        before_page = before_page,
+        on_attempt = function(http_status, error_code, offset) {
+          record_search_attempt(con, query_id, http_status, error_code, offset)
         }
       )
-      urls <- brave_search_results(response, params$scrape_attributes, blocked_domains)
-      save_search_result(con, query_id, urls, length(response$web$results))
+      save_search_result(con, query_id, result$urls, result$raw_count)
     }, error = function(condition) {
       DBI::dbExecute(con, "UPDATE search_queries SET status = 'failed',
         updated_at = CURRENT_TIMESTAMP WHERE query_id = ?", params = list(query_id))
@@ -180,6 +197,35 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
     rlang::inform(glue::glue("All queries processed in {elapsed} seconds."))
   }
   export_search_results(con, ids, params, file)
+}
+
+brave_search_pages <- function(query, creds, params, goggles, blocked_domains, before_page, on_attempt) {
+  pages <- vector("list", params$max_pages)
+  raw_count <- 0L
+  seen <- character()
+  # Keep the link until we have resolved overlap, even for title-only output.
+  fields <- union(params$scrape_attributes, "link")
+  for (page in seq_len(params$max_pages)) {
+    offset <- page - 1L
+    before_page()
+    response <- query_brave_search_api(
+      query = query, creds = creds, goggles = goggles, config = params, offset = offset,
+      on_attempt = function(http_status, error_code) on_attempt(http_status, error_code, offset)
+    )
+    n <- length(response$web$results)
+    raw_count <- raw_count + n
+    hits <- brave_search_results(response, fields, blocked_domains)
+    if (offset > 0L) {
+      hits[["position"]] <- hits[["position"]] + offset * as.integer(params$count)
+      hits <- hits[!hits[["link"]] %in% seen]
+    }
+    seen <- c(seen, hits[["link"]])
+    pages[[page]] <- hits
+    if (!n || !isTRUE(response$query$more_results_available)) break
+  }
+  urls <- data.table::rbindlist(pages)
+  if (!"link" %in% params$scrape_attributes) urls[["link"]] <- NULL
+  list(urls = urls, raw_count = raw_count)
 }
 
 search_limit_reset <- function(sent_at, query_index, limit, window_seconds) {

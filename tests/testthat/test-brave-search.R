@@ -18,6 +18,11 @@ test_that("Brave encodes GET and POST parameters and redacts its token", {
   expect_identical(httr2::req_get_method(get_request), "GET")
   expect_identical(get_params$q, term)
   expect_identical(get_params$count, "7")
+  expect_identical(get_params$country, "AT")
+  expect_identical(get_params$search_lang, "de")
+  expect_identical(get_params$ui_lang, "de-AT")
+  expect_identical(get_params$spellcheck, "true")
+  expect_identical(get_params$offset, "0")
   expect_identical(get_params$text_decorations, "false")
   expect_null(get_params$goggles)
 
@@ -26,6 +31,7 @@ test_that("Brave encodes GET and POST parameters and redacts its token", {
   expect_identical(post_request$body$type, "json")
   expect_identical(post_request$body$data$q, term)
   expect_equal(post_request$body$data$count, 7L)
+  expect_true(post_request$body$data$spellcheck)
   expect_identical(post_request$body$data$text_decorations, FALSE)
   expect_identical(post_request$body$data$goggles, goggles)
 

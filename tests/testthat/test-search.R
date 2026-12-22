@@ -84,7 +84,7 @@ test_that("searchURL keeps queries aligned with company IDs when resuming", {
   calls <- character()
   local_mocked_bindings(
     getBraveCreds = function(credentials) list(key = "unused-test-key"),
-    query_brave_search_api = function(query, creds, goggles, count, on_attempt) {
+    query_brave_search_api = function(query, creds, ...) {
       calls <<- c(calls, query)
       list(web = list(results = list(list(
         url = paste0("https://", tolower(query), ".example/")

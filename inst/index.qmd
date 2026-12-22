@@ -186,7 +186,8 @@ dat[, query := buildQuery(.SD), .SDcols = "term"]
 cfg <- paramsBraveSearch(
   id_col = "id",
   query_col = "query",
-  count = 20,
+  country = "AT", search_lang = "de", ui_lang = "de-AT",
+  count = 10, max_pages = 2, spellcheck = FALSE,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet")
 )
@@ -194,7 +195,7 @@ cfg <- paramsBraveSearch(
 urls <- searchURL(cfg, dat)
 ```
 
-- `count` requests 1–20 results per query and defaults to 10.
+- `count` sets the page size (1–20). `max_pages` caps requests at 1–10 pages, with one page by default.
 - `blacklisted_urls` sends inline Brave Goggles rules and filters the same domains and subdomains locally.
 
 ## Rate Limiting and Resilience
@@ -206,10 +207,10 @@ cfg_search_defaults$get("max_queries")     #> 10000
 cfg_search_defaults$get("save_every_n")    #> 500
 ```
 
-- Configured limits apply over rolling windows of 100 seconds and 24 hours.
-- Short Brave rate limits are retried using the API's reset header. Authentication and quota errors surface immediately.
+- Each page counts toward the limits over 100 seconds and 24 hours.
+- `timeout` defaults to 30 seconds per attempt. `max_retries` allows three retries per page for temporary rate limits. Authentication and quota errors surface immediately.
 - DuckDB saves each outcome and its ranked candidates in `db_file` or `<file>.duckdb`. `save_every_n` controls CSV snapshots.
-- With `overwrite = FALSE`, completed searches are reused when the ID, query and settings match. Pending and failed queries run again.
+- With `overwrite = FALSE`, completed searches are reused when the ID, query and result settings match. Failed queries restart from page one.
 
 ## Context: OpenWebSearch.eu
 
@@ -569,8 +570,8 @@ services:
 
 - Selenium support is for now **Chrome-only** (validated `browser = "chrome"`);
   the grid must be provisioned externally (Docker)
-- Brave requests use `country = "AT"`, `search_lang = "de"`, and
-  `ui_lang = "de-AT"` for Austrian administrative data
+- Brave defaults to `country = "AT"`, `search_lang = "de"`, and
+  `ui_lang = "de-AT"`. All three can be changed in R or YAML.
 - OWI path depends on the external `owi` CLI and the `owilix_path`
   environment variable
 - `regex_extract()` loads all matching documents into memory —

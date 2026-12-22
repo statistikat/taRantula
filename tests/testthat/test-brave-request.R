@@ -34,6 +34,7 @@ test_that("an invalid success body cannot complete a Brave search", {
     "{}",
     '{"error":{"code":"QUOTA_LIMITED"}}',
     '{"query":{"more_results_available":true}}',
+    '{"query":{"more_results_available":"true"},"web":{"results":[]}}',
     '{"web":{}}',
     '{"web":{"results":{}}}',
     '{"web":{"results":[null]}}',
@@ -55,6 +56,34 @@ test_that("an invalid success body cannot complete a Brave search", {
     )
   }
   expect_identical(events, rep(list(list(200L, "INVALID_RESPONSE")), length(invalid)))
+})
+
+test_that("configured timeout and retry budget apply to HTTP attempts", {
+  path <- tempfile("brave-retries-")
+  dir.create(path)
+  on.exit(unlink(path, recursive = TRUE), add = TRUE)
+  cfg <- search_test_config(path, db_file = "job.duckdb", timeout = 1.25, max_retries = 0L)
+  dat <- search_test_data(1L, "test")
+  timeouts <- numeric()
+  local_mocked_bindings(
+    req_perform1 = function(req, ...) {
+      timeouts <<- c(timeouts, req$options$timeout_ms)
+      brave_test_response(
+        '{"error":{"code":"RATE_LIMITED"}}', 429L, list("X-RateLimit-Reset" = "0")
+      )
+    },
+    sys_sleep = function(...) NULL,
+    .package = "httr2"
+  )
+
+  expect_error(searchURL(cfg, dat), "HTTP 429")
+  expect_equal(timeouts, 1250)
+  cfg$update(list(timeout = 5, max_retries = 1L))
+  expect_error(searchURL(cfg, dat), "HTTP 429")
+  expect_equal(timeouts, c(1250, 5000, 5000))
+  job <- read_search_job(file.path(path, "job.duckdb"))
+  expect_identical(job$queries$status, "failed")
+  expect_identical(job$attempts$http_status, rep(429L, 3L))
 })
 
 test_that("Brave logs sanitized HTTP and transport failures", {

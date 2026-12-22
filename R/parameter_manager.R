@@ -454,8 +454,19 @@ cfg_search <- R6::R6Class(
     #'     (default: `500`). Set to `0` to disable intermediate CSV snapshots.
     #'     DuckDB records progress after each query.
     #'   * `provider`: Search API provider (`"brave"`).
-    #'   * `count`: Number of results to request per query, from 1 to 20
-    #'     (default: `10`).
+    #'   * `country`: Brave country code (default `"AT"`). Use `"ALL"` for worldwide results.
+    #'   * `search_lang`: Preferred result language (default `"de"`).
+    #'   * `ui_lang`: Locale for response metadata (default `"de-AT"`).
+    #'     See the [Brave Web Search reference](https://api-dashboard.search.brave.com/api-reference/web/search/get)
+    #'     for supported country and language codes.
+    #'   * `spellcheck`: Allow Brave to correct the query (default `TRUE`).
+    #'   * `count`: Number of results requested per page, from 1 to 20 (default `10`).
+    #'   * `max_pages`: Maximum number of pages per query, from 1 to 10 (default `1`).
+    #'     Additional pages require additional requests. See [searchURL()] for ranking.
+    #'   * `max_retries`: Retries after the initial request for each page when
+    #'     Brave reports a temporary rate limit (default `3`). Set to `0` for one attempt.
+    #'   * `timeout`: Time limit in seconds per HTTP attempt (default `30`,
+    #'     minimum `0.001`).
     #'   * `scrape_attributes`: Character vector. Specifies which data to extract
     #'     from results. One or more of: `"title"`, `"link"`, `"displayLink"`,
     #'     `"snippet"` (default: `c("link", "displayLink")`).
@@ -547,7 +558,10 @@ cfg_search <- R6::R6Class(
     #' * `print_every_n` – progress message interval
     #' * `save_every_n` – CSV snapshot interval
     #' * `provider` – search API provider
-    #' * `count` – number of results to request per query
+    #' * `country`, `search_lang`, `ui_lang` – search region, language and metadata locale
+    #' * `spellcheck` – allow query corrections
+    #' * `count`, `max_pages` – results per page and maximum number of pages
+    #' * `max_retries`, `timeout` – retries per page and seconds per HTTP attempt
     #' * `scrape_attributes` – which search result fields to keep
     #' * `verbose` – print progress messages
     #' * `max_queries` – maximum queries per 24h
@@ -558,10 +572,9 @@ cfg_search <- R6::R6Class(
     #' * `credentials` – list with explicitly supplied credentials
     #' * `blacklisted_urls` – domains or URLs to discard for Brave Search
     defaults = function() {
-      list(
+      c(brave_search_defaults(), list(
         path = NULL,
         provider = "brave",
-        count = 10L,
         id_col = "ID",
         query_col = NULL,
         print_every_n = 100,
@@ -575,7 +588,7 @@ cfg_search <- R6::R6Class(
         overwrite = FALSE,
         credentials = list(),
         blacklisted_urls = NULL
-      )
+      ))
     }
   ),
   private = list(
@@ -606,12 +619,21 @@ cfg_search <- R6::R6Class(
           nm = key,
           allowed = "brave"
         )
-      } else if (key %in% c("count", "print_every_n", "save_every_n", "max_queries", "max_query_rate")) {
+      } else if (key %in% names(brave_locale_codes)) {
+        super$.req_string(value, key, allowed = brave_locale_codes[[key]])
+      } else if (key == "timeout") {
+        if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || value < 0.001) {
+          rlang::abort("'timeout' must be a finite number of at least 0.001 seconds.")
+        }
+      } else if (key %in% c("count", "max_pages", "max_retries", "print_every_n",
+                            "save_every_n", "max_queries", "max_query_rate")) {
         if (!rlang::is_scalar_integerish(value) || !is.finite(value)) {
           rlang::abort(glue::glue("'{key}' must be an integerish number."))
         }
         if (key == "count") {
           super$.req_int(value, key, min_val = 1, max_val = 20)
+        } else if (key == "max_pages") {
+          super$.req_int(value, key, min_val = 1, max_val = 10)
         } else {
           super$.req_int(value, key, min_val = 0)
         }
@@ -620,7 +642,7 @@ cfg_search <- R6::R6Class(
           x = value,
           nm = key
         )
-      } else if (key %in% c("verbose", "overwrite")) {
+      } else if (key %in% c("verbose", "overwrite", "spellcheck")) {
         if (!rlang::is_bool(value)) {
           rlang::abort(glue::glue("'{key}' must be TRUE/FALSE."))
         }
@@ -671,7 +693,9 @@ cfg_search <- R6::R6Class(
 #' @param ... Additional named configuration overrides.
 #'   Use `db_file` to store durable search progress and `file` for CSV output.
 #'   A CSV automatically gets a companion `<file>.duckdb` unless `db_file` is set.
-#'   Use `count` to request 1 to 20 results per query (default: `10`).
+#'   Set `country`, `search_lang`, `ui_lang` and `spellcheck` to control how
+#'   Brave interprets a query. Use `count` for the page size and `max_pages`
+#'   for the page limit. Use `timeout` and `max_retries` to control requests.
 #'   Use `blacklisted_urls` to discard domains through inline Goggles rules
 #'   and local domain filtering.
 #'
@@ -679,7 +703,9 @@ cfg_search <- R6::R6Class(
 #' @export
 #' @examples
 #' cfg <- paramsBraveSearch(
-#'   count = 20,
+#'   country = "CH", search_lang = "fr", ui_lang = "fr-CH",
+#'   count = 10, max_pages = 2, spellcheck = FALSE,
+#'   max_retries = 3, timeout = 30,
 #'   blacklisted_urls = c("example.com", "https://spam.test/page"),
 #'   verbose = FALSE
 #' )

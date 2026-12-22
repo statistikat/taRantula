@@ -3,7 +3,8 @@
 ### Main Features
 * **Storage Refactoring**: Moved raw scraping data (source code and link metadata) from the database into `parquet` files under `{project_dir}/data`.
 * **Google Custom Search** has been removed. Use `paramsBraveSearch()` and `searchURL()` to find URL candidates.
-* **Brave Search** accepts a `count` of 1 to 20 results per query and retains the `title`, `link`, `displayLink`, and `snippet` result fields. `searchURL()` reads `SCRAPING_APIKEY_BRAVE` when it runs.
+* **Brave Search** supports `country`, `search_lang`, `ui_lang`, `spellcheck`, `max_pages`, `max_retries` and `timeout` in R and YAML. The defaults preserve Austrian German searches and one page of ten results. `searchURL()` reads `SCRAPING_APIKEY_BRAVE` when it runs.
+* **Pagination** supports up to ten pages of 1–20 results each. The search keeps the first rank for URLs repeated on later pages and records each attempt's page offset in DuckDB. If any page fails, the company is retried from the first page on restart.
 * **Brave Search URL Blacklists** use inline Goggles rules and local domain filtering for `blacklisted_urls`.
 * **Brave Search Resume** stores query versions, individual HTTP attempts, and ranked candidates in DuckDB. Failed queries are retried on restart. The search distinguishes zero hits from results removed by local filtering and imports existing CSV and `.no-results.rds` checkpoints on first use.
 * **Search configuration** respects YAML paths, validates merged settings, and omits credentials from printed and exported configurations. Search inputs require unique company IDs. Missing query components are skipped.
