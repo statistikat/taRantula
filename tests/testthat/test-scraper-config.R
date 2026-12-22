@@ -104,6 +104,86 @@ test_that("cfg_search specific validation works", {
   expect_error(paramsBraveSearch(config_file, verbose = FALSE), "must be one of 'brave'")
 })
 
+test_that("Brave search validates YAML settings and respects path precedence", {
+  path <- tempfile("brave-config-")
+  dir.create(path)
+  on.exit(unlink(path, recursive = TRUE), add = TRUE)
+  config_file <- file.path(path, "search.yaml")
+  expect_error(paramsBraveSearch(config_file), "existing YAML file")
+  writeLines("- bad\n- settings", config_file)
+  expect_error(paramsBraveSearch(config_file), "mapping")
+
+  yaml::write_yaml(list(
+    path = path, file = "hits.csv", db_file = "progress.duckdb",
+    query_col = "query", max_query_rate = 25L
+  ), config_file)
+  cfg <- paramsBraveSearch(config_file, verbose = FALSE)
+  expect_identical(cfg$get("path"), path)
+  expect_identical(cfg$get("file"), "hits.csv")
+  expect_identical(cfg$get("db_file"), "progress.duckdb")
+  expect_identical(cfg$get("max_query_rate"), 25L)
+  override <- paramsBraveSearch(config_file, path = tempdir(), file = NULL, verbose = FALSE)
+  expect_identical(override$get("path"), tempdir())
+  expect_null(override$get("file"))
+
+  yaml::write_yaml(list(max_query_rate = -1L), config_file)
+  expect_error(paramsBraveSearch(config_file), "max_query_rate")
+  override <- paramsBraveSearch(config_file, max_query_rate = 0, verbose = FALSE)
+  expect_equal(override$get("max_query_rate"), 0)
+  yaml::write_yaml(list(scrape_attributes = "unknown"), config_file)
+  expect_error(paramsBraveSearch(config_file), "scrape_attributes")
+  yaml::write_yaml(list(misspelled = "unknown"), config_file)
+  expect_error(paramsBraveSearch(config_file), "misspelled")
+})
+
+test_that("Brave credentials stay out of printed and exported settings", {
+  config_file <- tempfile(fileext = ".yaml")
+  on.exit(unlink(config_file), add = TRUE)
+  dummy <- "fake-config-credential"
+  yaml::write_yaml(list(credentials = list(brave_key = dummy)), config_file)
+  cfg <- paramsBraveSearch(config_file, verbose = FALSE)
+  expect_identical(cfg$get("credentials$brave_key"), dummy)
+  expect_identical(cfg$show_config()$credentials, list())
+  expect_false(any(grepl(dummy, capture.output(print(cfg)), fixed = TRUE)))
+
+  cfg$export(config_file)
+  expect_false(any(grepl(dummy, readLines(config_file), fixed = TRUE)))
+  reloaded <- paramsBraveSearch(config_file, verbose = FALSE)
+  expect_identical(reloaded$get("credentials"), list())
+  expect_identical(cfg$get("credentials$brave_key"), dummy)
+  reloaded$set("file", "hits.csv")
+  reloaded$set("file", NULL)
+  reloaded$update(list(query_col = "query", db_file = "search.duckdb"))
+  reloaded$update(list(db_file = NULL))
+  expect_null(reloaded$get("file"))
+  expect_null(reloaded$get("db_file"))
+  expect_identical(reloaded$get("query_col"), "query")
+  expect_null(reloaded$get("blacklisted_urls"))
+  reloaded$set("blacklisted_urls", character())
+  reloaded$export(config_file)
+  expect_identical(paramsBraveSearch(config_file, verbose = FALSE)$get("blacklisted_urls"), character())
+  reloaded$write_defaults(config_file)
+  expect_identical(paramsBraveSearch(config_file, verbose = FALSE)$get("path"), tempdir())
+})
+
+test_that("Brave settings require scalar filenames, column names and valid fields", {
+  cfg <- paramsBraveSearch(verbose = FALSE)
+  for (field in c("file", "db_file", "id_col", "query_col")) {
+    expect_error(cfg$set(field, c("one", "two")), field)
+    expect_error(cfg$set(field, "  "), field)
+    expect_error(cfg$set(field, NA_character_), field)
+  }
+  expect_error(cfg$set("id_col", NULL), "id_col")
+  expect_error(cfg$set("scrape_attributes", character()), "scrape_attributes")
+  expect_error(cfg$set("scrape_attributes", c("title", "title")), "duplicates")
+  expect_error(cfg$set("max_query_rate", Inf), "max_query_rate")
+  expect_error(cfg$set("overwrite", NA), "overwrite")
+  expect_error(cfg$set("credentials", list(key = "  ")), "credentials")
+  expect_error(cfg$set("credentials", list(key = c("one", "two"))), "credentials")
+  expect_error(cfg$set("credentials", list(wrong_name = "fake")), "credentials")
+  expect_identical(cfg$get("credentials"), list())
+})
+
 test_that("YAML export and round-trip loading works", {
   td <- tempdir()
   yaml_path <- file.path(td, "test_config.yaml")

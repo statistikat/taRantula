@@ -7,18 +7,31 @@
 #'
 #' @details
 #' Set `SCRAPING_APIKEY_BRAVE` or supply credentials in the search configuration.
+#' Each row needs a unique, non-missing ID. Configure `db_file` to persist
+#' queries, attempts, and ranked candidates in DuckDB. A CSV job defaults to
+#' a database at `<file>.duckdb`. Omitting both filenames runs in memory.
+#'
+#' With `overwrite = FALSE`, a completed search is reused when its ID, query
+#' text, and result settings match. Changing the query, requested fields,
+#' count, or excluded domains creates a new version. The database retains
+#' earlier versions. A failed or pending search is retried on the next call.
+#' With `overwrite = TRUE`, the three search tables are cleared for a fresh job.
+#'
+#' `search_queries` records each query's status, raw and retained counts, and
+#' timestamps. `search_attempts` records HTTP status and error codes per attempt.
+#' `search_candidates` stores the requested fields and original Brave ranks.
+#' Join the tables on `query_id`. Successful searches with no hits (`no_hits`)
+#' and those with every candidate excluded locally (`all_filtered`) are complete.
 #'
 #' @param cfg A [`cfg_search()`] configuration object containing API
 #'   credentials and query-related settings.
 #' @param dat A `data.frame` or `data.table` containing variables from which
 #'   search queries were constructed.
-#' @param file Optional CSV filename to which results will be written. If the
-#'   file exists and `overwrite = FALSE` is set in `cfg`, searches with saved
-#'   candidates or a confirmed empty result are skipped. The adjacent
-#'   `<file>.no-results.rds` stores the IDs of successful searches without
-#'   candidates. Keep the two files together when moving or copying a job.
-#'   Defaults to the configured filename, resolved relative to the configured
-#'   path.
+#' @param file Optional CSV output for the current input. Defaults to the
+#'   configured filename under `path`. On first use, existing CSV candidates
+#'   and confirmed empty IDs from `<file>.no-results.rds` are associated with
+#'   the supplied queries and settings. Use the original input for migration.
+#'   After migration the database is the source for resuming and rebuilding CSVs.
 #' @param query_col Character scalar; the name of the column in `dat` that
 #'   contains encoded search queries created via [`buildQuery()`]. Defaults
 #'   to the configured query column.
@@ -59,6 +72,9 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
     rlang::abort("Use paramsBraveSearch() to configure Brave Search.")
   }
   id_col <- params$id_col
+  if (!is.null(file) && (!rlang::is_string(file) || !nzchar(trimws(file)))) {
+    rlang::abort("`file` must be a non-empty filename or NULL.")
+  }
   if (missing(file) && !is.null(file) && !fs::is_absolute_path(file)) {
     file <- fs::path(params$path, file)
   }
@@ -76,6 +92,9 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
   if (!rlang::is_string(query_col) || !query_col %in% names(dat)) {
     rlang::abort("`query_col` is not a column within `dat`")
   }
+  if (anyDuplicated(names(dat)[names(dat) %in% c(id_col, query_col)])) {
+    rlang::abort("The ID and query column names must be unique in `dat`.")
+  }
   if (!identical(attr(dat[[query_col]], "query_attr"), "built_encoded_query")) {
     rlang::abort(glue::glue(
       "`{query_col}` was not constructed using buildQuery()"
@@ -83,61 +102,34 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
   }
 
   ids <- dat[[id_col]]
-  saved <- NULL
-  no_results_file <- if (!is.null(file)) paste0(file, ".no-results.rds")
-  no_result_ids <- ids[integer()]
-  resume <- !params$overwrite && !is.null(file) && file.exists(file)
-  has_no_results_file <- !is.null(no_results_file) && file.exists(no_results_file)
-  if (resume) {
-    saved <- read_search_candidates(file, id_col, ids)
-    if (has_no_results_file) {
-      no_result_ids <- readRDS(no_results_file)
-    }
+  if (!is.atomic(ids) || !is.null(dim(ids)) || anyNA(ids) ||
+      any(!nzchar(trimws(as.character(ids)))) || anyDuplicated(search_id_text(ids))) {
+    rlang::abort("`id_col` must contain unique, non-missing, non-blank company IDs.")
+  }
+  if (id_col %in% c(params$scrape_attributes, "position")) {
+    rlang::abort("`id_col` conflicts with a search result column.")
+  }
+  queries <- dat[[query_col]]
+  if (!is.character(queries) || !is.null(dim(queries)) || anyNA(queries) ||
+      any(!nzchar(trimws(urltools::url_decode(queries))))) {
+    rlang::abort("Every row must have a non-empty search query.")
   }
 
-  pending <- which(!ids %in% saved[[id_col]] & !ids %in% no_result_ids)
-  empty_queries <- logical(length(pending))
-  reset_no_results <- !resume && has_no_results_file
-  save_progress <- function(results) {
-    if (reset_no_results) {
-      # Clear the old run's empty-result IDs before replacing its candidates.
-      write_search_file(no_results_file, function(path) saveRDS(ids[integer()], path))
-      reset_no_results <<- FALSE
-    }
-    write_search_file(file, function(path) data.table::fwrite(results, path))
-    if (any(empty_queries)) {
-      completed_empty <- unique(c(no_result_ids, ids[pending[empty_queries]]))
-      write_search_file(no_results_file, function(path) saveRDS(completed_empty, path))
-    }
-  }
-
-  if (length(pending) == 0L) {
-    if (!is.null(saved) && nrow(saved) > 0L) {
-      return(saved)
-    }
-    empty <- brave_search_results(NULL, params$scrape_attributes, character())
-    empty[[id_col]] <- ids[integer()]
-    if (!is.null(file) && !resume) {
-      save_progress(empty)
-    }
-    return(empty)
-  }
-
-  if (params$verbose) {
-    rlang::inform("Start sending queries...")
-  }
-  creds <- getBraveCreds(params$credentials)
-  blocked_domains <- normalize_brave_blacklist(params$blacklisted_urls)
+  blocked_domains <- sort(normalize_brave_blacklist(params$blacklisted_urls), method = "radix")
   goggles <- brave_blacklist_goggles(blocked_domains)
-  started <- Sys.time()
-  sent_at <- numeric(length(pending))
-  output <- vector("list", length(pending) + 1L)
-  if (!is.null(saved) && nrow(saved) > 0L) {
-    output[[1L]] <- saved
+  db_file <- search_database_path(params, file)
+  con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE), dbdir = db_file)
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  check_search_outputs(file, db_file)
+  job <- prepare_search(con, ids, queries, params, goggles, file, cfg$get("credentials"))
+  pending <- job$pending
+  if (params$verbose && nrow(pending) > 0L) {
+    rlang::inform(glue::glue("Sending {nrow(pending)} pending queries..."))
   }
-  last_save <- 0L
 
-  for (q in seq_along(pending)) {
+  sent_at <- numeric(nrow(pending))
+  last_exported_row <- 0L
+  for (q in seq_len(nrow(pending))) {
     rate_reset <- search_limit_reset(sent_at, q, params$max_query_rate, 100)
     daily_reset <- search_limit_reset(sent_at, q, params$max_queries, 86400)
     wait_time <- max(rate_reset, daily_reset) - as.numeric(Sys.time())
@@ -149,77 +141,45 @@ searchURL <- function(cfg, dat, file = cfg$get("file"), query_col = cfg$get("que
       }
       Sys.sleep(wait_time)
     }
+
     sent_at[q] <- as.numeric(Sys.time())
-    row <- pending[q]
-    response <- withCallingHandlers(
-      query_brave_search_api(
-        query = dat[[query_col]][row],
-        creds = creds,
+    query_id <- pending$query_id[q]
+    tryCatch({
+      response <- query_brave_search_api(
+        query = queries[pending$row_no[q]],
+        creds = job$creds,
         goggles = goggles,
-        count = if (is.null(params$count)) 10L else params$count
-      ),
-      error = function(condition) {
-        if (!is.null(file) && q - 1L > last_save) {
-          save_progress(rbindlist(output, fill = TRUE, use.names = TRUE))
+        count = params$count,
+        on_attempt = function(http_status, error_code) {
+          record_search_attempt(con, query_id, http_status, error_code)
         }
+      )
+      urls <- brave_search_results(response, params$scrape_attributes, blocked_domains)
+      save_search_result(con, query_id, urls, length(response$web$results))
+    }, error = function(condition) {
+      DBI::dbExecute(con, "UPDATE search_queries SET status = 'failed',
+        updated_at = CURRENT_TIMESTAMP WHERE query_id = ?", params = list(query_id))
+      if (!is.null(file)) {
+        export_search_results(con, ids, params, file)
       }
-    )
-    urls <- brave_search_results(
-      response,
-      params$scrape_attributes,
-      blocked_domains
-    )
-    urls[[id_col]] <- rep(ids[row], nrow(urls))
-    output[[q + 1L]] <- urls
-    empty_queries[q] <- nrow(urls) == 0L
+      stop(condition)
+    })
 
     if (params$verbose && params$print_every_n > 0 && q %% params$print_every_n == 0) {
       rlang::inform(glue::glue("Number of queries processed: {q}"))
     }
-
-    if (!is.null(file) && q < length(pending) &&
-      params$save_every_n > 0 && q %% params$save_every_n == 0) {
-      save_progress(rbindlist(output, fill = TRUE, use.names = TRUE))
-      last_save <- q
+    if (!is.null(file) && q < nrow(pending) &&
+        params$save_every_n > 0 && q %% params$save_every_n == 0) {
+      export_search_results(con, ids, params, file, last_exported_row, pending$row_no[q])
+      last_exported_row <- pending$row_no[q]
     }
   }
 
-  if (params$verbose) {
-    elapsed <- round(as.numeric(Sys.time() - started, units = "secs"), 1)
+  if (params$verbose && nrow(pending) > 0L) {
+    elapsed <- round(as.numeric(Sys.time()) - sent_at[1L], 1)
     rlang::inform(glue::glue("All queries processed in {elapsed} seconds."))
   }
-
-  output <- rbindlist(output, fill = TRUE, use.names = TRUE)
-  if (!is.null(file)) {
-    if (params$verbose) {
-      rlang::inform(glue::glue("Saving results as '{file}'."))
-    }
-    save_progress(output)
-  }
-  output
-}
-
-read_search_candidates <- function(file, id_col, ids) {
-  id_type <- if (is.character(ids) || is.factor(ids)) list(character = id_col)
-  candidates <- data.table::fread(file, colClasses = id_type)
-  if (!id_col %in% names(candidates)) {
-    rlang::abort(glue::glue("Saved search results do not contain `{id_col}`."))
-  }
-
-  # Older versions wrote an ID-only row for both empty responses and failures.
-  if ("position" %in% names(candidates)) {
-    return(candidates[!is.na(candidates[["position"]])])
-  }
-  links <- candidates[["link"]]
-  candidates[!is.na(links) & nzchar(links)]
-}
-
-write_search_file <- function(file, write) {
-  extension <- if (endsWith(file, ".gz")) ".gz" else ""
-  staged <- tempfile(".search-", tmpdir = dirname(file), fileext = extension)
-  on.exit(unlink(staged), add = TRUE)
-  write(staged)
-  fs::file_move(staged, file)
+  export_search_results(con, ids, params, file)
 }
 
 search_limit_reset <- function(sent_at, query_index, limit, window_seconds) {
@@ -227,80 +187,6 @@ search_limit_reset <- function(sent_at, query_index, limit, window_seconds) {
     return(sent_at[query_index - limit] + window_seconds)
   }
   -Inf
-}
-
-query_brave_search_api <- function(query, creds, goggles = NULL, count = 10L) {
-  params <- brave_search_params(query, goggles, count)
-  request <- httr2::request("https://api.search.brave.com/res/v1/web/search") |>
-    httr2::req_headers(
-      Accept = "application/json",
-      "X-Subscription-Token" = creds$key,
-      .redact = "X-Subscription-Token"
-    ) |>
-    httr2::req_timeout(30) |>
-    httr2::req_retry(
-      max_tries = 4,
-      is_transient = function(response) {
-        httr2::resp_status(response) == 429L &&
-          identical(brave_error_code(response), "RATE_LIMITED")
-      },
-      after = brave_retry_after
-    ) |>
-    httr2::req_error(is_error = function(response) FALSE)
-
-  if (is.null(goggles)) {
-    params$text_decorations <- "false"
-    request <- do.call(httr2::req_url_query, c(list(request), params))
-  } else {
-    request <- httr2::req_body_json(request, params)
-  }
-
-  response <- httr2::req_perform(request)
-  status <- httr2::resp_status(response)
-  if (status >= 400L) {
-    code <- brave_error_code(response)
-    detail <- if (is.null(code)) "" else paste0(" (", code, ")")
-    rlang::abort(glue::glue("Brave Search API request failed with HTTP {status}{detail}"))
-  }
-
-  httr2::resp_body_json(response, simplifyVector = FALSE)
-}
-
-brave_search_params <- function(query, goggles = NULL, count = 10L) {
-  params <- list(
-    q = urltools::url_decode(as.character(query)),
-    country = "AT",
-    search_lang = "de",
-    ui_lang = "de-AT",
-    count = count,
-    offset = 0,
-    result_filter = "web",
-    text_decorations = FALSE
-  )
-  if (!is.null(goggles)) {
-    params$goggles <- goggles
-  }
-  params
-}
-
-brave_error_code <- function(response) {
-  code <- tryCatch(
-    httr2::resp_body_json(response, check_type = FALSE)$error$code,
-    error = function(e) NULL
-  )
-  if (rlang::is_string(code) && grepl("^[A-Z][A-Z_0-9]{0,63}$", code)) {
-    return(code)
-  }
-  NULL
-}
-
-brave_retry_after <- function(response) {
-  header <- httr2::resp_header(response, "X-RateLimit-Reset", default = "")
-  seconds <- suppressWarnings(as.numeric(sub(",.*$", "", header)))
-  if (is.finite(seconds) && seconds >= 0) {
-    return(seconds)
-  }
-  NA_real_
 }
 
 brave_blacklist_goggles <- function(domains) {
@@ -337,6 +223,13 @@ brave_result_domains <- function(urls) {
   sub("^www\\.", "", sub("\\.$", "", domains))
 }
 
+brave_blocked_domains <- function(domains, blocked_domains) {
+  suffixes <- paste0(".", blocked_domains)
+  vapply(domains, function(host) {
+    host %in% blocked_domains || any(endsWith(host, suffixes), na.rm = TRUE)
+  }, logical(1))
+}
+
 brave_search_results <- function(response, scrape_attributes, blocked_domains) {
   results <- response$web$results
   links <- vapply(results, function(result) search_result_scalar(result$url), character(1))
@@ -350,10 +243,7 @@ brave_search_results <- function(response, scrape_attributes, blocked_domains) {
   )
   urls <- data.table::as.data.table(columns[c(scrape_attributes, "position")])
   if (length(blocked_domains) > 0L) {
-    suffixes <- paste0(".", blocked_domains)
-    blocked <- vapply(domains, function(host) {
-      host %in% blocked_domains || any(endsWith(host, suffixes), na.rm = TRUE)
-    }, logical(1))
+    blocked <- brave_blocked_domains(domains, blocked_domains)
     urls <- urls[!blocked]
   }
   urls
@@ -370,8 +260,8 @@ search_result_scalar <- function(x) {
 #'
 #' @description
 #' Constructs URL‑encoded search queries from selected columns in a data frame
-#' or data table. This function is typically used to prepare query strings for
-#' search APIs.
+#' or data table. Missing and blank components are omitted. Each row must
+#' contain at least one non-empty component.
 #'
 #' @param dat A `data.frame` or `data.table` containing the text variables used
 #'   to assemble the search string.
@@ -395,10 +285,6 @@ buildQuery <- function(dat, selectCols = NULL) {
   if (!inherits(dat, "data.frame")) {
     rlang::abort("dat needs to be a data.frame or data.table")
   }
-  if (!data.table::is.data.table(dat)) {
-    dat <- data.table::as.data.table(dat)
-  }
-
   if (is.null(selectCols)) {
     selectCols <- colnames(dat)
   }
@@ -407,13 +293,29 @@ buildQuery <- function(dat, selectCols = NULL) {
     rlang::abort("selectCols needs to be a character vector")
   }
 
-  if (!all(selectCols %in% names(dat))) {
+  if (anyNA(selectCols) || !all(selectCols %in% names(dat))) {
     rlang::abort("Not all elements of selectCols are column names in dat")
   }
 
-  # build and return search query
-  searchStrings <- dat[, do.call(paste, .SD), .SDcols = c(selectCols)]
-  q <- urltools::url_encode(base::trimws(searchStrings))
+  if (!length(selectCols)) {
+    rlang::abort("Select at least one query column.")
+  }
+  if (anyDuplicated(names(dat)[names(dat) %in% selectCols])) {
+    rlang::abort("Selected column names must be unique in `dat`.")
+  }
+  components <- lapply(unname(selectCols), function(column) {
+    if (!is.atomic(dat[[column]]) || !is.null(dim(dat[[column]]))) {
+      rlang::abort("Query components must be vectors of scalar values.")
+    }
+    value <- trimws(as.character(dat[[column]]))
+    value[is.na(dat[[column]])] <- ""
+    value
+  })
+  search_strings <- trimws(gsub("[[:space:]]+", " ", do.call(paste, components)))
+  if (any(!nzchar(search_strings))) {
+    rlang::abort("Every row must have a non-empty search query.")
+  }
+  q <- urltools::url_encode(search_strings)
 
   attr(q, "query_attr") <- "built_encoded_query"
   return(q)

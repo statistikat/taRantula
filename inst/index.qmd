@@ -1,0 +1,591 @@
+---
+format: slidestat-revealjs
+title: "Updates about `taRantula`"
+subtitle: "Overview and Technical Details"
+location: "SSIG3 Meeting, Porto"
+author:
+  name: "Bernhard Meindl, Alexander Kowarik"
+---
+
+
+## Agenda
+
+```{r do-not-delete-me, echo=FALSE}
+slideSTAT::setup_revealjs()
+```
+
+1. **Overview**: what `taRantula` is, architecture, package map
+2. **Configuration**: `R6` parameter manager, YAML round-trips, validation
+3. **Search**: finding candidate URLs with Brave Search and the OWI corpus
+4. **Scraping**: the `UrlScraper` class: engines, validation, parallelism, storage
+5. **Data access**: results, links, logs, SQL, regex extraction
+6. **Infrastructure**: Selenium Grid with Docker
+7. **Summary**: design trade-offs and limitations
+
+
+# Overview
+## What is taRantula?
+
+- `R` package by STAT for **large-scale web scraping** in statistical production
+- Typical task:
+  * derive company/institution websites from administrative data,
+  * crawl URLs
+  * extract structured information (e-mails, UID/VAT numbers, links)
+
+- Important concepts:
+  - **Persistence**: intermediate results are stored on disk (DuckDB + Parquet) $\rightarrow$ jobs survive crashes
+  - **Parallelism**: multiple browser/HTTP workers via `future`, driven against a Selenium Grid
+  - **Compliance**: `robots.txt` enforcement, domain reachability gates, politeness delays
+
+## Architecture
+
+```{mermaid, echo = FALSE}
+%%{init: {'theme': 'neutral', 'themeVariables': { 'fontSize': '30px' }}}%%
+flowchart LR
+  A["administrative data<br/>(names, addresses)"] --> B["buildQuery()"]
+  B --> C["searchURL()"]
+  C --> E["Brave Search"]
+  F["Open Web Index<br/>(OWI corpus)"] --> G["runOwiSliceQuery()<br/>searchOwi()"]
+  E --> H["URL candidates"]
+  G --> H
+  H --> I["UrlScraper"]
+  I --> J[("DuckDB<br/>metadata")]
+  I --> K[("Parquet<br/>HTML + links")]
+  J --> L["results() / links() / logs()<br/>query() / regex_extract()"]
+  K --> L
+```
+
+## Two Main Feature-Sets
+
+:::: {.columns}
+::: {.column}
+**Search — which URLs?**
+
+- `buildQuery()` prepares queries for `searchURL()` and the Brave Search API
+- rate limiting, backoff, resume
+- `runOwiSliceQuery()`, `searchOwi()`:
+  keyword search in an existing
+  web-archive corpus
+  (Parquet via DuckDB)
+
+Output: table of candidate URLs
+with ranking positions
+:::
+::: {.column}
+**Scraping — fetch & parse**
+
+- `UrlScraper` R6 class
+- Choices: Selenium (JS) or `httr2` (static)
+- pre-validation: domain check, `robots.txt`
+- Parallel workers, snapshots, DuckDB + Parquet storage
+
+Output: HTML sources, link
+graph, logs, regex hits
+:::
+::::
+
+Both Feature-Sets share `R6`-based, validated configuration objects.
+
+# Configuration
+
+## R6 Class Hierarchy
+
+```{mermaid}
+%%{init: {'theme': 'neutral', 'themeVariables': { 'fontSize': '30px' }}}%%
+classDiagram
+  class params_manager {
+    get(key)
+    set(key, val)
+    update(values)
+    export(file)
+    write_defaults(file)
+  }
+  params_manager <|-- cfg_search
+  params_manager <|-- cfg_scraper
+```
+
+- `params_manager` (internal base): nested config list, validation hooks, YAML I/O
+- `cfg_search` configures Brave Search credentials, queries, and output files
+- `cfg_scraper`: `project`, `base_dir`, `urls`, `robots`, `httr2`, `selenium`
+
+**Precedence** in `load_config()`:
+
+1. hardcoded `defaults()`
+2. YAML file (`config_file =`)
+3. named constructor arguments override the corresponding YAML settings
+
+Search replaces each supplied setting as a whole. Scraper settings use `modifyList()` to merge nested lists.
+
+Unknown parameters or invalid values abort **at construction time** — before a long parallel job starts.
+
+## Get, Set, Export
+
+```{r, eval=FALSE}
+cfg <- paramsScraper(project = "census_scrape")
+
+# nested access: "$-syntax" or character vector
+cfg$get("selenium$host")           #> "localhost"
+cfg$get(c("selenium", "port"))     #> 4444L
+cfg$set("selenium$port", 4445)     # validates on write
+
+# deep merge of (nested) named lists
+cfg$update(list(robots = list(check = FALSE)))
+
+# portability / reproducible pipelines
+cfg$export("my_config.yaml")         # current state
+cfg$write_defaults("template.yaml")  # package defaults
+
+new_cfg <- paramsScraper(config_file = "my_config.yaml")
+```
+
+- dot-notation (`"a.b.c"`) is explicitly rejected — only `$`-paths or character vectors
+- Search configurations omit credentials from `$show_config()` and YAML exports.
+
+# Search
+
+## Search Pipeline
+
+```{mermaid}
+flowchart LR
+  A["Entity IDs and text"] --> B["buildQuery()"]
+  B --> C["searchURL(cfg, dat)"]
+  C --> D["Brave Search API"]
+  D --> E["Ranked URL candidates"]
+```
+
+- Each pending row supplies one query.
+- Results include the **entity ID**, **ranking position**, and selected fields.
+
+## buildQuery()
+
+```{r, eval=FALSE}
+dat <- data.table(
+  ID = c(1, 2, 3),
+  EnterpriseName = c("Name1", "Name2", "Name3"),
+  EnterpriseAddress = c("Address1", "Address2", "Address3")
+)
+
+dat[, Query1 := buildQuery(.SD),
+    .SDcols = c("EnterpriseName", "EnterpriseAddress")]
+dat[, Query2 := buildQuery(.SD),
+    .SDcols = "EnterpriseAddress"]
+```
+
+- concatenates the selected columns per row, trims, applies `urltools::url_encode()`
+- tags the vector: `attr(q, "query_attr") == "built_encoded_query"`
+- `searchURL()` **aborts** on any query column lacking this tag — guards against raw, unencoded input
+
+## Brave Search with Domain Exclusions
+
+Set `SCRAPING_APIKEY_BRAVE` in the environment or the project's `.Renviron`.
+
+```{r, eval=FALSE}
+dat <- data.table(id = 1, term = "st-georgen-kreischberg")
+dat[, query := buildQuery(.SD), .SDcols = "term"]
+
+cfg <- paramsBraveSearch(
+  id_col = "id",
+  query_col = "query",
+  count = 20,
+  blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
+  scrape_attributes = c("title", "link", "displayLink", "snippet")
+)
+
+urls <- searchURL(cfg, dat)
+```
+
+- `count` requests 1–20 results per query and defaults to 10.
+- `blacklisted_urls` sends inline Brave Goggles rules and filters the same domains and subdomains locally.
+
+## Rate Limiting and Resilience
+
+```{r, eval=FALSE}
+cfg_search_defaults <- paramsBraveSearch()
+cfg_search_defaults$get("max_query_rate")  #> 100
+cfg_search_defaults$get("max_queries")     #> 10000
+cfg_search_defaults$get("save_every_n")    #> 500
+```
+
+- Configured limits apply over rolling windows of 100 seconds and 24 hours.
+- Short Brave rate limits are retried using the API's reset header. Authentication and quota errors surface immediately.
+- DuckDB saves each outcome and its ranked candidates in `db_file` or `<file>.duckdb`. `save_every_n` controls CSV snapshots.
+- With `overwrite = FALSE`, completed searches are reused when the ID, query and settings match. Pending and failed queries run again.
+
+## Context: OpenWebSearch.eu
+
+- [**OpenWebSearch.eu**](OpenWebSearch.eu) : EU-funded research project building an open,
+  diverse European web-search ecosystem
+- the **Open Web Index (OWI)**: a continuously updated,
+  openly accessible web corpus
+    * crawling $\rightarrow$ daily slices $\rightarrow$ preprocessing & semantic enrichment $\rightarrow$ indexing
+- motivation: web search is critical infrastructure dominated by few
+  commercial gatekeepers; the OWI could open the web as a resource for research,
+  innovation, and public statistics (AI, web analytics, ...)
+- access: make use of the `owilix` client; data is retrieved as
+  as **query slices**, filtered by route (date range), collection, and fields
+  (e.g. `url_suffix`)
+- Book & tutorials: [*The Open Web Search Book*](openwebsearcheu-public.pages.it4i.eu/ows-the-book)
+
+`taRantula` integrates this workflow into `R`.
+
+## OWI Corpus Search (1)
+
+Second search mode: not the live web, but the **Open Web Index** corpus
+
+```{r, eval=FALSE}
+# slice the corpus with the external `owi` CLI
+# Example: the Austrian legal-pages
+pq <- runOwiSliceQuery(
+  route = "all:latest/collectionName=legal",
+  collection = "austrian_legal_pages"
+)
+
+# keyword search over the resulting parquet files
+hits <- searchOwi(
+  pq$parquet_path, keyword = "Impressum", field = "main_content",
+  exclude_domains = c("example.com"), limit = 500
+)
+```
+
+
+## OWI Corpus Search (2)
+- `runOwiSliceQuery()` builds and runs the `owi query slice` command
+  * default filter `url_suffix='at' AND valid=true`
+  * returns the `*.parquet` glob of the most current dataset
+  * `dry_run = TRUE` allows to preview the command
+- `searchOwi()` runs a generated query on an in-memory DuckDB via `read_parquet()`
+  * allows literal (`strpos`) or regex (`regexp_matches`) matching
+  * optional features:
+    + case-insensitivity
+    + domain exclusion
+    + column pruning
+
+## OWI Corpus Search (3)
+
+- all legal slices in a certain timespan can be filtered according to the URL suffix and downloaded.
+- How long should this time span be?
+```{r, eval=FALSE}
+pq_slice <- runOwiSliceQuery(route = "all:2026-01-01..2026-08-13/collectionName=legal")
+```
+
+- For Austrian enterprises, the top 3 domains are:
+  * at
+  * de
+  * com
+- Just download the full legal slices?
+
+
+## Evaluation Search Results
+
+- Sample of 500 enterprises with an URL
+- Brave finds a URL for 98%
+- BUT: only about 10% of the URLs match
+- Some manual inspection of the mismatch:
+  * initial URL is not working anymore
+  * initial URL and new URL lead to the same website
+  * initial URL is wrong (now?)
+- TODOs:
+  * Make a full comparison, either by scraping the URLs or by manual inspection
+  * Include OWI search in the comparison.
+
+
+
+# Scraping
+
+## UrlScraper Lifecycle
+
+```{mermaid}
+flowchart TD
+  A["paramsScraper()"] --> B["UrlScraper$new(cfg)"]
+  B --> C["update_urls()<br/>domain check + robots.txt"]
+  C --> D["scrape(batch_size = 2000)"]
+  D --> E["results() / links() / logs()<br/>query() / regex_extract()"]
+```
+
+Constructor (`initialize()`):
+
+1. normalize config; create `{project}/` with `snapshot/`, `progress/`,
+   `data/`, and `results.duckdb`
+2. initialize DuckDB scheme, refresh views
+3. **restore pending snapshots and worker logs** from an interrupted run
+4. register configured `urls`, run the pre-validation phase
+
+The same procedure on `scrape()` makes every start a potential crash recovery.
+
+## Minimal Working Example
+
+```{r, eval=FALSE}
+library(taRantula)
+
+cfg <- paramsScraper()
+cfg$set("selenium$host", "localhost")
+cfg$set("selenium$port", 4444L)
+cfg$set("selenium$workers", 3)
+cfg$set("urls", c("https://www.statistik.at", "https://r-project.org"))
+
+s <- UrlScraper$new(cfg)
+s$scrape()
+
+emails  <- s$regex_extract("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+results <- s$results()
+s$close()
+```
+
+- after `scrape()`, everything is `SQL` / `data.table` work on persisted data
+- re-entrant: `update_urls()` + `scrape()` again any time:
+  * duplicates (within input **and** against the database) are pre-filtered
+
+## Two engines
+
+| | **Selenium** (default) | **httr2** |
+|:---|:---|:---|
+| JavaScript rendering | yes (full browser) | no |
+| content | rendered DOM after load | raw response body |
+| redirect info | browser's final URL | `resp$url` |
+| cost | browser session on the grid | one `GET`, `30s` timeout |
+| use when | dynamic sites | static sites, bulk speed |
+
+```{r, eval=FALSE}
+cfg$set("selenium$use_selenium", FALSE)  # same code, httr2 fallback
+```
+
+- Chrome capabilities (eg. timeouts or user-agent) an be adjusted via config
+- engine switch happens inside `.create_sid()`; worker code is identical,
+- redirect detection: `clean_url(request) != clean_url(final)` $\rightarrow$
+  stored as `url_redirect` in `results`
+
+## Pre-Scrape Validation
+
+- Runs once per new URL inside `update_urls()` **before** any worker starts.
+- Workers only process pre-validated `todo` URLs
+
+  - **domain check** (`.handle_domaincheck()`): parallel `HEAD` requests
+    * unreachable domain $\rightarrow$ all its URLs become `failed_domain`
+  - **robots.txt** (`.handle_robots()`): fetched per *new* domain via `robotstxt`
+    * cached in the `robots` table $\rightarrow$ pending URLs are validated against the cached rules
+
+| `results.status` | meaning |
+|:---|:---|
+| `todo` | queued, pre-validated, ready for workers |
+| `success` | scraped; content in Parquet |
+| `failed_domain` | domain not reachable |
+| `failed_scraping` | fetch failed after retries |
+| `blocked` | disallowed by robots.txt (`robots$check = TRUE`) |
+
+## Parallel Workers and Resilience
+- `scrape(batch_size = 2000)` orchestration:
+  * `future::multisession` with `selenium$workers`; each batch split into equal
+  chunks, one per worker (`future_lapply`)
+  * config travels as a plain list; dev mode (`pkgload::is_dev_package()`)
+  re-maps internal function environments into globals for the workers
+
+- per-worker loop (`.worker_scrape()`):
+  * **two-pass strategy**: each URL attempted once; failures go to a retry
+  queue (up to 2 further attempts, refreshed session, longer pauses)
+  * Sessions are probed every `50` URLs and restarted after
+  `5` consecutive failures
+  * Random sleeps are performed after each scraping attempt
+  * workers **never touch DuckDB**but only write `.rds` snapshots and
+  per-worker progress logs; the main process ingests after each batch
+  * overall progress via `progressr` + `cli`
+
+## Hybrid Storage
+
+```{mermaid}
+%%{init: {'theme': 'neutral', 'themeVariables': { 'fontSize': '30px' }}}%%
+flowchart LR
+  W["worker chunks"] -->|"every snapshot_every URLs"| S[("snap_chunk*.rds")]
+  S --> H[".handle_snapshots()"]
+  H -->|"metadata"| D[("results.duckdb")]
+  H -->|"src + links, zstd"| P[("data/batch_*.parquet")]
+  D --> V["views: full_results, links"]
+  P --> V
+```
+
+::: columns
+::: column
+**DuckDB tables**
+
+- `urls`:  registered URLs, `level`, `added_at`
+- `results`: url, url_actual, url_redirect, status, **file_path**, robotscheck_allowed, scraped_at
+- `logs`: per-URL progress entries
+- `robots`: cached `robots.txt` per domain
+:::
+::: column
+**DuckDB views over Parquet**
+
+- `full_results`: joins `results` with `{data_dir}/*.parquet` on `(url, scraped_at)`
+  $\rightarrow$ adds `src` and `links`
+- `links`: `unnest(links).href/.label` $\rightarrow$ source_url / target_url edges (success rows)
+- recreated after every batch
+:::
+:::
+
+Raw HTML stays out of the database: compressed `parquet`, `SQL`-joinable on demand.
+
+## Snapshots and Recovery
+
+- every `selenium$snapshot_every` URLs, a worker flushes its
+  buffer to `snap_chunk{id}_{timestamp}.rds` and continues with an empty one
+- `.handle_snapshots()` (init, after each batch, at `close()`):
+  * Batch-reading of snapshots and writing compressed `parquet` (`url`, `scraped_at`,
+  `src`, `links`)
+  * inserts metadata into `results` in one transaction
+  * refreshes views
+  * deletes the snapshots; failed batches are moved to `snapshot/_failed/`
+- crash recovery: restart `UrlScraper$new(cfg)` with the same `base_dir` / `project`
+  * pending snapshots are imported, previously written `parquet` files remain valid; only the small unflushed buffers are at risk
+- `s$close()`: final snapshot/log import, removes `snapshot/` + `progress/`, shuts down the DB connection
+
+## Link Extraction and Filtering
+
+```{r, eval=FALSE}
+extractLinks(html, baseurl = "https://example.com/impressum")
+#>    href label source_url scraped_at
+```
+
+- `extractLinks()`: parses `a`, `area`, `base`, `link` elements; resolves
+  relative URLs against the base; normalizes link text (`label`)
+- `clean_url()` normalization: force `https://`, drop `#fragment`,
+  drop trailing `/` $\rightarrow$ consistent join keys
+- `check_links()` keeps only **same-domain** URLs and drops:
+  - ~`100` asset extensions (images, video, audio, fonts, CSS, PDF/Office, ...)
+  - pure anchor links on the current page
+  - duplicated path+parameter combinations
+- stored per page in the `parquet` `links` column; exposed via the `links` view
+
+# Data Access
+
+## results, links, logs, query
+
+```{r, eval=FALSE}
+res  <- s$results()                   # joins parquet: includes src
+meta <- s$results(with_src = FALSE)   # metadata + file_path only
+lnk  <- s$links()                     # edges + computed hierarchy level
+log  <- s$logs()
+
+s$query("SELECT status, COUNT(*) AS n
+         FROM results GROUP BY status")
+```
+
+- all methods accept a raw SQL `filter` (WHERE condition without `WHERE`):
+  `s$results(filter = "url LIKE 'https://example.com/%'")`
+- `with_src = TRUE` materializes the `full_results` view — on-the-fly join
+  with the Parquet archive; `FALSE` is much faster for summaries
+- `links()` computes BFS-style depth per target URL, starting at the
+  registered root URLs (`urls` minus all link targets)
+
+## Regex Extraction
+
+```{r, eval=FALSE}
+vat <- s$regex_extract(
+  pattern      = "ATU[0-9]{8}",   # Austrian UID / VAT numbers
+  filter_links = c("imprint", "contact"),
+  ignore_cases = TRUE
+)
+#>                            url    pattern
+#> 1: https://example.com/imprint    atu12345678
+```
+
+1. select links whose `href` or `label` matches `filter_links`
+   (case-insensitive `%ilike%`)
+2. restrict to successfully scraped pages containing one of those links
+3. strip HTML to visible text (`parse_HTML()` removes
+   `script`, `style`, `noscript`)
+4. `stringr::str_match_all()` — supports named and indexed capture groups
+   (group name becomes the result column)
+
+## Queue Management and Status
+
+```{r, eval=FALSE}
+s$url_info
+#> nr_urls  nr_scraped  nr_failed_domaincheck
+#> nr_failed_scraping  nr_todo  nr_blocked
+
+s$urls_todo                       # pending URLs (status "todo")
+s$update_urls("https://ec.europa.eu/eurostat")
+s$remove_urls("https://old.example.org")  # only "todo" entries
+s$stop()
+```
+
+- active bindings query DuckDB in real time (`get_url_statistics`,
+  `get_todo_urls`)
+- `update_urls(force = FALSE)`: skips URLs already scraped;
+  `force = TRUE` re-queues them
+- `remove_urls()` deletes **only pending** entries (scraped or blocked
+  URLs remain untouched)
+- every mutation prints a `cli` summary of added / done / blocked counts
+
+# Infrastructure
+
+## Selenium Grid with Docker
+
+```yaml
+services:
+  hub:
+    image: selenium/hub:4.34.0
+    ports: ["4442-4444:4442-4444"]
+  node-chrome-1:
+    image: selenium/node-chrome:138.0
+    depends_on: [hub]
+    environment:
+      - SE_EVENT_BUS_HOST=hub
+      - SE_EVENT_BUS_PUBLISH_PORT=4442
+      - SE_EVENT_BUS_SUBSCRIBE_PORT=4443
+      - SE_NODE_OVERRIDE_MAX_SESSIONS=true
+      - SE_NODE_MAX_SESSIONS=3
+    shm_size: 2g
+    deploy:
+      resources:
+        limits: { cpus: "2.5", memory: 6G }
+```
+
+- browsers run **outside** the R process; `R` only talks to the grid (`host`/`port`)
+- scale horizontally: add nodes / raise `SE_NODE_MAX_SESSIONS` to match
+  `selenium$workers`; `2` GB `/dev/shm` per node for modern Chrome
+- full template (timeouts, leftovers cleanup, dedicated network) in the
+  Intro vignette
+
+# Summary
+
+## Design Trade-offs
+
+- **hybrid DuckDB + Parquet storage**: relational metadata stays small and
+  `SQL`-queryable; multi-MB HTML goes to columnar compressed `parquet`, joined
+  on demand via views
+- **validated R6 configuration**: fail fast at `$set()` instead of inside a
+  crashed worker three hours later;
+- **pre-scrape validation phase**: robots/domain checks moved out of the
+  parallel loop: no redundant network round-trips per URL
+- **snapshot-based resumability**: workers write to files, one process owns
+  the database; crash = re-instantiate, done
+- **graceful worker termination**: stop-file signal, no corrupted database,
+  no orphaned browser sessions
+- tested with a `testthat` suite: scraper config
+  validation, search result contract (`id` + attributes + `position`),
+  OWI query building; CI runs `R CMD check`
+
+## Limitations and Assumptions
+
+- Selenium support is for now **Chrome-only** (validated `browser = "chrome"`);
+  the grid must be provisioned externally (Docker)
+- Brave requests use `country = "AT"`, `search_lang = "de"`, and
+  `ui_lang = "de-AT"` for Austrian administrative data
+- OWI path depends on the external `owi` CLI and the `owilix_path`
+  environment variable
+- `regex_extract()` loads all matching documents into memory —
+  chunk via `filter` for very large crawls
+- rate limiting is a blocking `Sys.sleep()` inside one R session —
+  search jobs are sequential by design
+- `parquet` files accumulate per batch; no compaction/vacuum step yet
+
+## Resources & Questions
+
+- Vignettes: [*Getting Started with taRantula*](https://statistikat.github.io/taRantula/articles/Intro.html)
+  [*Configuration Management with params_manager*](https://statistikat.github.io/taRantula/articles/Config.html)
+- [Source](https://github.com/statistikat/taRantula) & [docs](https://statistikat.github.io/taRantula)
+- [Brave Search API](https://api-dashboard.search.brave.com/documentation/services/web-search),
+  Selenium Grid documentation,
+  *The Open Web Search Book* (OpenWebSearch.eu / OWI)
+
+**Questions?**

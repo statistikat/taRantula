@@ -48,6 +48,9 @@ params_manager <- R6::R6Class(
     .validate = function(key, value) {
       TRUE
     },
+    .merge_config = function(current, values) {
+      utils::modifyList(current, values)
+    },
     .req_string = function(x, nm, null_allowed = FALSE, allowed = NULL) {
       stopifnot(rlang::is_scalar_logical(null_allowed))
       if (is.null(x) && null_allowed) {
@@ -210,7 +213,7 @@ params_manager <- R6::R6Class(
                 text = "Configuration loaded from '{config_file}' for {class(self)[1]}"
               )
             }
-            base_config <- utils::modifyList(base_config, file_config)
+            base_config <- private$.merge_config(base_config, file_config)
           },
           error = function(e) {
             rlang::warn(
@@ -250,7 +253,7 @@ params_manager <- R6::R6Class(
         }
       }
 
-      show_config <- utils::modifyList(base_config, init_overrides)
+      show_config <- private$.merge_config(base_config, init_overrides)
       return(show_config)
     },
 
@@ -321,7 +324,7 @@ params_manager <- R6::R6Class(
     #' @param filename Output file ending in `.yaml`.
     export = function(filename) {
       stopifnot(tolower(tools::file_ext(filename)) == "yaml")
-      private$.yaml_write(private$.config, filename)
+      private$.yaml_write(self$show_config(), filename)
       cli::cli_alert_info(
         text = "Current configuration for '{class(self)[1]}' written to '{filename}'."
       )
@@ -351,15 +354,11 @@ params_manager <- R6::R6Class(
       }
 
       if (length(path) == 1L) {
-        # If a list is provided, it needs to be merged into existing defaults
-        if (is.list(val) && is.list(private$.config[[root]])) {
-          val <- utils::modifyList(private$.config[[root]], val)
-        }
-
-        if (!private$.validate(root, val)) {
+        merged <- private$.merge_config(private$.config, stats::setNames(list(val), root))
+        if (!private$.validate(root, merged[[root]])) {
           rlang::abort("Error validating key")
         }
-        private$.config[[root]] <- val
+        private$.config <- merged
         return(invisible(self))
       }
 
@@ -393,7 +392,7 @@ params_manager <- R6::R6Class(
         rlang::abort(glue::glue("Unknown top-level keys in update(): {paste(bad, collapse = ', ')}"))
       }
 
-      merged <- utils::modifyList(private$.config, values)
+      merged <- private$.merge_config(private$.config, values)
 
       # Validate only affected top-level keys using their merged values
       for (key in names(values)) {
@@ -451,8 +450,9 @@ cfg_search <- R6::R6Class(
     #'     via [buildQuery()] (default: `NULL`).
     #'   * `print_every_n`: Interval in queries for displaying progress
     #'     messages. Set to `0` to disable these messages (default: `100`).
-    #'   * `save_every_n`: Interval in queries for saving intermediate
-    #'     results. Set to `0` to save only after the search (default: `500`).
+    #'   * `save_every_n`: Interval in queries between optional CSV snapshots
+    #'     (default: `500`). Set to `0` to disable intermediate CSV snapshots.
+    #'     DuckDB records progress after each query.
     #'   * `provider`: Search API provider (`"brave"`).
     #'   * `count`: Number of results to request per query, from 1 to 20
     #'     (default: `10`).
@@ -469,29 +469,73 @@ cfg_search <- R6::R6Class(
     #'     the daily limit (default: `10000`).
     #'   * `max_query_rate`: Maximum number of queries allowed per 100 seconds.
     #'     Set to `0` to disable this limit (default: `100`).
-    #'   * `file`: Filename (relative to `path`) for saving results. If `NULL`,
-    #'     results are not written to disk. Uses [data.table::fwrite()]
-    #'     internally.
-    #'   * `overwrite`: Logical. If `TRUE`, existing files are overwritten. If `FALSE`,
-    #'     existing data are loaded via [data.table::fread()] and new results are
-    #'     appended. Ensure column names match when appending (default: `FALSE`).
+    #'   * `file`: Optional CSV filename for ranked candidates. Relative
+    #'     filenames are resolved under `path` (default: `NULL`).
+    #'   * `db_file`: Optional DuckDB filename for search progress, requests
+    #'     and candidates. Relative filenames are resolved under `path`.
+    #'     If omitted, a CSV job uses `<file>.duckdb`. With both filenames
+    #'     omitted, the search runs in memory.
+    #'   * `overwrite`: Start a fresh search when `TRUE`. When `FALSE`
+    #'     (the default), resume completed queries with matching settings.
     #'   * `credentials`: A named list with a Brave Search API key under `"key"`
     #'     or `"SCRAPING_APIKEY_BRAVE"`. If omitted, [searchURL()] reads the key
     #'     from the environment variable `SCRAPING_APIKEY_BRAVE` when it runs.
+    #'     Printed and exported configurations omit the key. To access
+    #'     explicitly supplied credentials use `cfg$get("credentials")`.
     #'     See also [getBraveCreds()].
     #'
     #' @param path Path to the directory where project data are stored.
-    #'   Overrides the `path` setting in `config_file`.
+    #'   Overrides the `path` setting in `config_file` when supplied.
     #' @param ... Named arguments used to override specific configuration settings.
     #'   These take precedence over both `config_file` and default values.
     #'
     #' @return A configured object of class `cfg_search`.
     #' @export
-    initialize = function(config_file = NULL, path = tempdir(), ...) {
-      super$initialize(config_file, ..., path = path)
-      config <- self$show_config()
-      private$.validate("provider", config$provider)
-      private$.validate("count", config$count)
+    initialize = function(config_file = NULL, path = NULL, ...) {
+      if (is.null(path)) {
+        super$initialize(config_file, ...)
+      } else {
+        super$initialize(config_file, ..., path = path)
+      }
+    },
+    #' @description
+    #' Load and validate all effective search settings.
+    #' @param config_file Optional path to a YAML configuration file.
+    #' @param ... Named overrides applied after YAML values.
+    #' @return A named list of search settings.
+    load_config = function(config_file = NULL, ...) {
+      config <- self$defaults()
+      if (!is.null(config_file)) {
+        if (!rlang::is_string(config_file) || !fs::file_exists(config_file)) {
+          rlang::abort("`config_file` must point to an existing YAML file.")
+        }
+        from_yaml <- private$.yaml_read(config_file)
+        # YAML represents an empty character vector as an empty sequence.
+        if (is.list(from_yaml) && identical(from_yaml[["blacklisted_urls"]], list())) {
+          from_yaml$blacklisted_urls <- character()
+        }
+        config <- private$.merge_config(config, from_yaml)
+      }
+      config <- private$.merge_config(config, list(...))
+      # Resolve the session-specific directory only when loading the settings.
+      if (is.null(config$path)) {
+        config$path <- tempdir()
+      }
+      for (key in names(config)) {
+        private$.validate(key, config[[key]])
+      }
+      if (config$verbose && !is.null(config_file)) {
+        cli::cli_alert_info("Loaded Brave Search configuration from '{config_file}'.")
+      }
+      config
+    },
+    #' @description
+    #' Return the current search settings with credentials omitted.
+    #' @return A named list suitable for printing and YAML export.
+    show_config = function() {
+      config <- super$show_config()
+      config$credentials <- list()
+      config
     },
     #' @description
     #' Return the default configuration settings for Search.
@@ -501,15 +545,16 @@ cfg_search <- R6::R6Class(
     #' * `id_col` – identifier column
     #' * `query_col` – column containing query strings
     #' * `print_every_n` – progress message interval
-    #' * `save_every_n` – save interval
+    #' * `save_every_n` – CSV snapshot interval
     #' * `provider` – search API provider
     #' * `count` – number of results to request per query
     #' * `scrape_attributes` – which search result fields to keep
     #' * `verbose` – print progress messages
     #' * `max_queries` – maximum queries per 24h
     #' * `max_query_rate` – queries per 100 seconds
-    #' * `file` – output file (or `NULL`)
-    #' * `overwrite` – overwrite output file or append
+    #' * `file` – optional CSV output file
+    #' * `db_file` – optional DuckDB file for search state
+    #' * `overwrite` – start a fresh search or resume
     #' * `credentials` – list with explicitly supplied credentials
     #' * `blacklisted_urls` – domains or URLs to discard for Brave Search
     defaults = function() {
@@ -526,6 +571,7 @@ cfg_search <- R6::R6Class(
         max_queries = 10000,
         max_query_rate = 100,
         file = NULL,
+        db_file = NULL,
         overwrite = FALSE,
         credentials = list(),
         blacklisted_urls = NULL
@@ -533,42 +579,52 @@ cfg_search <- R6::R6Class(
     }
   ),
   private = list(
+    .merge_config = function(current, values) {
+      if (!is.list(values) || (length(values) > 0L && !rlang::is_named(values)) ||
+        anyDuplicated(names(values))) {
+        rlang::abort("Search settings must be a mapping with unique, non-empty names.")
+      }
+      unknown <- setdiff(names(values), names(current))
+      if (length(unknown)) {
+        rlang::abort(glue::glue("Unknown search settings: {paste(unknown, collapse = ', ')}."))
+      }
+      # Search values replace entire settings, including credentials and NULLs.
+      current[names(values)] <- values
+      current
+    },
     .validate = function(key, value) {
-      if (key %in% c("id_col")) {
-        super$.req_string(
-          x = value,
-          nm = key
-        )
+      if (key %in% c("id_col", "file", "db_file", "query_col")) {
+        if (key != "id_col" && is.null(value)) {
+          return(invisible(TRUE))
+        }
+        if (!rlang::is_string(value) || !nzchar(trimws(value))) {
+          rlang::abort(glue::glue("'{key}' must be a non-empty string."))
+        }
       } else if (key == "provider") {
         super$.req_string(
           x = value,
           nm = key,
           allowed = "brave"
         )
-      } else if (key == "count") {
-        super$.req_int(
-          x = value,
-          nm = key,
-          min_val = 1,
-          max_val = 20
-        )
+      } else if (key %in% c("count", "print_every_n", "save_every_n", "max_queries", "max_query_rate")) {
+        if (!rlang::is_scalar_integerish(value) || !is.finite(value)) {
+          rlang::abort(glue::glue("'{key}' must be an integerish number."))
+        }
+        if (key == "count") {
+          super$.req_int(value, key, min_val = 1, max_val = 20)
+        } else {
+          super$.req_int(value, key, min_val = 0)
+        }
       } else if (key == "path") {
         super$.req_path(
           x = value,
           nm = key
         )
       } else if (key %in% c("verbose", "overwrite")) {
-        super$.req_bool(
-          x = value,
-          nm = key
-        )
-      } else if (key %in% c("print_every_n", "save_every_n", "max_queries", "max_query_rate")) {
-        super$.req_int(
-          x = value,
-          nm = key,
-          min_val = 0
-        )
-      } else if (key %in% c("file", "query_col", "blacklisted_urls")) {
+        if (!rlang::is_bool(value)) {
+          rlang::abort(glue::glue("'{key}' must be TRUE/FALSE."))
+        }
+      } else if (key == "blacklisted_urls") {
         super$.req_charv(
           x = value,
           nm = key,
@@ -581,6 +637,9 @@ cfg_search <- R6::R6Class(
           null_allowed = FALSE,
           allowed = c("title", "link", "displayLink", "snippet")
         )
+        if (!length(value) || anyDuplicated(value)) {
+          rlang::abort("'scrape_attributes' must contain at least one field with no duplicates.")
+        }
       } else if (key == "credentials") {
         if (is.list(value) && length(value) == 0) {
           return(invisible(TRUE))
@@ -589,6 +648,11 @@ cfg_search <- R6::R6Class(
           x = value,
           nm = key
         )
+        aliases <- c("key", "brave_key", "scraping_apikey_brave", "x_subscription_token")
+        if (length(value) != 1L || !tolower(names(value)) %in% aliases ||
+          !rlang::is_string(value[[1L]]) || !nzchar(trimws(value[[1L]]))) {
+          rlang::abort("'credentials' must contain a single non-empty Brave API key.")
+        }
       }
       return(invisible(TRUE))
     }
@@ -602,9 +666,11 @@ cfg_search <- R6::R6Class(
 #' credentials are omitted from the configuration.
 #'
 #' @param config_file Optional path to a YAML configuration file.
-#' @param path Path to a directory used for storing downloaded data.
-#'   Defaults to `tempdir()`.
+#' @param path Directory for relative CSV and DuckDB filenames. When omitted,
+#'   use the YAML setting or `tempdir()` if the YAML omits it.
 #' @param ... Additional named configuration overrides.
+#'   Use `db_file` to store durable search progress and `file` for CSV output.
+#'   A CSV automatically gets a companion `<file>.duckdb` unless `db_file` is set.
 #'   Use `count` to request 1 to 20 results per query (default: `10`).
 #'   Use `blacklisted_urls` to discard domains through inline Goggles rules
 #'   and local domain filtering.
@@ -617,7 +683,7 @@ cfg_search <- R6::R6Class(
 #'   blacklisted_urls = c("example.com", "https://spam.test/page"),
 #'   verbose = FALSE
 #' )
-paramsBraveSearch <- function(config_file = NULL, path = tempdir(), ...) {
+paramsBraveSearch <- function(config_file = NULL, path = NULL, ...) {
   cfg_search$new(
     config_file = config_file,
     path = path,

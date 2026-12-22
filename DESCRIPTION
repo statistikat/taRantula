@@ -17,6 +17,7 @@ Imports:
     arrow,
     data.table,
     stringr,
+    jsonlite,
     rvest,
     urltools,
     xml2,

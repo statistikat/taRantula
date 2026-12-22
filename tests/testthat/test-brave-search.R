@@ -1,11 +1,3 @@
-brave_test_response <- function(body, status = 200L, headers = list()) {
-  httr2::response(
-    status_code = status,
-    headers = c(list("Content-Type" = "application/json"), headers),
-    body = charToRaw(body)
-  )
-}
-
 test_that("Brave encodes GET and POST parameters and redacts its token", {
   requests <- list()
   httr2::local_mocked_responses(function(req) {
@@ -245,7 +237,7 @@ test_that("searchURL applies blacklist domains even if Brave returns them", {
     ))
   })
   output_file <- tempfile(fileext = ".csv")
-  on.exit(unlink(output_file), add = TRUE)
+  on.exit(unlink(c(output_file, paste0(output_file, ".duckdb"))), add = TRUE)
   cfg <- paramsBraveSearch(
     path = dirname(output_file),
     file = basename(output_file),

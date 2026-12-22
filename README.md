@@ -84,6 +84,9 @@ queries <- data.frame(
 queries$query <- buildQuery(queries, selectCols = "term")
 
 cfg <- paramsBraveSearch(
+  path = getwd(),
+  db_file = "companies.duckdb",
+  file = "candidates.csv",
   id_col = "id",
   query_col = "query",
   count = 20,
@@ -93,6 +96,20 @@ cfg <- paramsBraveSearch(
 )
 
 urls <- searchURL(cfg, queries)
+```
+
+Use a persistent directory for jobs that span R sessions. Each company ID must be unique within the input. `buildQuery()` skips missing and blank components and rejects rows with no search terms.
+
+DuckDB saves each completed query and its ranked candidates together. Calling `searchURL()` again retries pending and failed queries. Completed results are reused when the ID, query text and search settings match, including the requested fields, result count and normalized domain exclusions. A corrected query gets its own history. The returned table and CSV contain only the current input's candidates.
+
+With just `file` configured, the database is `<file>.duckdb`. With just `db_file`, the search writes directly to DuckDB. Omitting both runs in memory. Use one database per job. Setting `overwrite = TRUE` clears the job's query, candidate and attempt history.
+
+To inspect failures and empty results after the search, join the tables on `query_id` or read the status counts directly.
+
+```r
+con <- DBI::dbConnect(duckdb::duckdb(), dbdir = "companies.duckdb", read_only = TRUE)
+DBI::dbGetQuery(con, "SELECT status, count(*) AS queries FROM search_queries GROUP BY status")
+DBI::dbDisconnect(con, shutdown = TRUE)
 ```
 
 ## Production Deployment

@@ -38,6 +38,42 @@ test_that("buildQuery creates encoded search queries for company data", {
   expect_true(any(grepl("%c3%96sterreich", dat$query, fixed = TRUE)))
 })
 
+test_that("buildQuery skips missing components and rejects empty queries", {
+  dat <- data.frame(sep = c("  Firma   A ", NA, "C"), town = c("Wien", " Graz ", " "))
+  query <- buildQuery(dat)
+  expect_identical(attr(query, "query_attr"), "built_encoded_query")
+  expect_identical(urltools::url_decode(query), c("Firma A Wien", "Graz", "C"))
+  expect_error(buildQuery(dat, character()), "at least one")
+  expect_error(buildQuery(dat, "sep"), "non-empty search query")
+  expect_error(buildQuery(dat, "town"), "non-empty search query")
+  expect_error(buildQuery(dat, "other"), "column names")
+  dat$nested <- list("A", "B", "C")
+  expect_error(buildQuery(dat, "nested"), "vectors of scalar")
+})
+
+test_that("invalid inputs cannot start a job or mask a failed company", {
+  db <- tempfile(fileext = ".duckdb")
+  on.exit(unlink(db), add = TRUE)
+  cfg <- paramsBraveSearch(
+    db_file = db, id_col = "id", query_col = "query", verbose = FALSE
+  )
+  dat <- data.frame(id = c("1", "2"), term = c("first", "second"))
+  dat$query <- buildQuery(dat, "term")
+  for (bad_id in c("1", NA_character_, "  ")) {
+    dat$id[2] <- bad_id
+    expect_error(searchURL(cfg, dat), "unique, non-missing, non-blank")
+  }
+  dat$id[2] <- "2"
+  expect_error(searchURL(cfg, dat, query_col = "other"), "not a column")
+  expect_error(searchURL(cfg, dat, query_col = "term"), "buildQuery")
+  dat$query[2] <- "%20"
+  expect_error(searchURL(cfg, dat), "non-empty search query")
+  cfg$set("id_col", "position")
+  dat$position <- dat$id
+  expect_error(searchURL(cfg, dat), "conflicts")
+  expect_false(file.exists(db))
+})
+
 test_that("searchURL keeps queries aligned with company IDs when resuming", {
   dat <- data.table::data.table(
     company_id = 1:3,
@@ -48,7 +84,7 @@ test_that("searchURL keeps queries aligned with company IDs when resuming", {
   calls <- character()
   local_mocked_bindings(
     getBraveCreds = function(credentials) list(key = "unused-test-key"),
-    query_brave_search_api = function(query, creds, goggles, count) {
+    query_brave_search_api = function(query, creds, goggles, count, on_attempt) {
       calls <<- c(calls, query)
       list(web = list(results = list(list(
         url = paste0("https://", tolower(query), ".example/")
@@ -64,7 +100,7 @@ test_that("searchURL keeps queries aligned with company IDs when resuming", {
     verbose = FALSE
   )
   output_file <- tempfile(fileext = ".csv")
-  on.exit(unlink(output_file), add = TRUE)
+  on.exit(unlink(c(output_file, paste0(output_file, ".duckdb"))), add = TRUE)
   data.table::fwrite(
     data.table::data.table(
       company_id = 1L,

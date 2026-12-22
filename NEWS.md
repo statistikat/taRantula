@@ -5,7 +5,8 @@
 * **Google Custom Search** has been removed. Use `paramsBraveSearch()` and `searchURL()` to find URL candidates.
 * **Brave Search** accepts a `count` of 1 to 20 results per query and retains the `title`, `link`, `displayLink`, and `snippet` result fields. `searchURL()` reads `SCRAPING_APIKEY_BRAVE` when it runs.
 * **Brave Search URL Blacklists** use inline Goggles rules and local domain filtering for `blacklisted_urls`.
-* **Brave Search Resume** records successful queries without candidates in a companion `.no-results.rds` file. Failed requests stay pending, and ambiguous placeholder rows from older result files are queried again.
+* **Brave Search Resume** stores query versions, individual HTTP attempts, and ranked candidates in DuckDB. Failed queries are retried on restart. The search distinguishes zero hits from results removed by local filtering and imports existing CSV and `.no-results.rds` checkpoints on first use.
+* **Search configuration** respects YAML paths, validates merged settings, and omits credentials from printed and exported configurations. Search inputs require unique company IDs. Missing query components are skipped.
 * **OWI Search Interface**: OWI searches the downloaded Parquet files using DuckDB.
 * **Database Schema Changes**:
     * Added a `urls` table to store all target URLs.
