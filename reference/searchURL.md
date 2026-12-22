@@ -26,13 +26,12 @@ searchURL(cfg, dat, file = cfg$get("file"), query_col = cfg$get("query_col"))
 
 - file:
 
-  Optional CSV filename to which results will be written. If the file
-  exists and `overwrite = FALSE` is set in `cfg`, searches with saved
-  candidates or a confirmed empty result are skipped. The adjacent
-  `<file>.no-results.rds` stores the IDs of successful searches without
-  candidates. Keep the two files together when moving or copying a job.
-  Defaults to the configured filename, resolved relative to the
-  configured path.
+  Optional CSV output for the current input. Defaults to the configured
+  filename under `path`. On first use, existing CSV candidates and
+  confirmed empty IDs from `<file>.no-results.rds` are associated with
+  the supplied queries and settings. Use the original input for
+  migration. After migration the database is the source for resuming and
+  rebuilding CSVs.
 
 - query_col:
 
@@ -55,7 +54,24 @@ A `data.table` containing the following columns:
 ## Details
 
 Set `SCRAPING_APIKEY_BRAVE` or supply credentials in the search
-configuration.
+configuration. Each row needs a unique, non-missing ID. Configure
+`db_file` to persist queries, attempts, and ranked candidates in DuckDB.
+A CSV job defaults to a database at `<file>.duckdb`. Omitting both
+filenames runs in memory.
+
+With `overwrite = FALSE`, a completed search is reused when its ID,
+query text, and result settings match. Changing the query, requested
+fields, count, or excluded domains creates a new version. The database
+retains earlier versions. A failed or pending search is retried on the
+next call. With `overwrite = TRUE`, the three search tables are cleared
+for a fresh job.
+
+`search_queries` records each query's status, raw and retained counts,
+and timestamps. `search_attempts` records HTTP status and error codes
+per attempt. `search_candidates` stores the requested fields and
+original Brave ranks. Join the tables on `query_id`. Successful searches
+with no hits (`no_hits`) and those with every candidate excluded locally
+(`all_filtered`) are complete.
 
 ## Examples
 

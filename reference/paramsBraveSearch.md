@@ -23,7 +23,7 @@ configuration.
 ## Usage
 
 ``` r
-paramsBraveSearch(config_file = NULL, path = tempdir(), ...)
+paramsBraveSearch(config_file = NULL, path = NULL, ...)
 ```
 
 ## Format
@@ -39,15 +39,18 @@ generator object.
 
 - path:
 
-  Path to a directory used for storing downloaded data. Defaults to
-  [`tempdir()`](https://rdrr.io/r/base/tempfile.html).
+  Directory for relative CSV and DuckDB filenames. When omitted, use the
+  YAML setting or [`tempdir()`](https://rdrr.io/r/base/tempfile.html) if
+  the YAML omits it.
 
 - ...:
 
-  Additional named configuration overrides. Use `count` to request 1 to
-  20 results per query (default: `10`). Use `blacklisted_urls` to
-  discard domains through inline Goggles rules and local domain
-  filtering.
+  Additional named configuration overrides. Use `db_file` to store
+  durable search progress and `file` for CSV output. A CSV automatically
+  gets a companion `<file>.duckdb` unless `db_file` is set. Use `count`
+  to request 1 to 20 results per query (default: `10`). Use
+  `blacklisted_urls` to discard domains through inline Goggles rules and
+  local domain filtering.
 
 ## Value
 
@@ -75,6 +78,10 @@ A `cfg_search` object with `provider = "brave"`.
 
 - [`cfg_search$new()`](#method-cfg_search-initialize)
 
+- [`cfg_search$load_config()`](#method-cfg_search-load_config)
+
+- [`cfg_search$show_config()`](#method-cfg_search-show_config)
+
 - [`cfg_search$defaults()`](#method-cfg_search-defaults)
 
 - [`cfg_search$clone()`](#method-cfg_search-clone)
@@ -83,10 +90,8 @@ Inherited methods
 
 - `params_manager$export()`
 - `params_manager$get()`
-- `params_manager$load_config()`
 - `params_manager$print()`
 - `params_manager$set()`
-- `params_manager$show_config()`
 - `params_manager$update()`
 - `params_manager$write_defaults()`
 
@@ -106,7 +111,7 @@ The load precedence is:
 
 #### Usage
 
-    cfg_search$new(config_file = NULL, path = tempdir(), ...)
+    cfg_search$new(config_file = NULL, path = NULL, ...)
 
 #### Arguments
 
@@ -128,8 +133,9 @@ The load precedence is:
   - `print_every_n`: Interval in queries for displaying progress
     messages. Set to `0` to disable these messages (default: `100`).
 
-  - `save_every_n`: Interval in queries for saving intermediate results.
-    Set to `0` to save only after the search (default: `500`).
+  - `save_every_n`: Interval in queries between optional CSV snapshots
+    (default: `500`). Set to `0` to disable intermediate CSV snapshots.
+    DuckDB records progress after each query.
 
   - `provider`: Search API provider (`"brave"`).
 
@@ -154,28 +160,30 @@ The load precedence is:
   - `max_query_rate`: Maximum number of queries allowed per 100 seconds.
     Set to `0` to disable this limit (default: `100`).
 
-  - `file`: Filename (relative to `path`) for saving results. If `NULL`,
-    results are not written to disk. Uses
-    [`data.table::fwrite()`](https://rdrr.io/pkg/data.table/man/fwrite.html)
-    internally.
+  - `file`: Optional CSV filename for ranked candidates. Relative
+    filenames are resolved under `path` (default: `NULL`).
 
-  - `overwrite`: Logical. If `TRUE`, existing files are overwritten. If
-    `FALSE`, existing data are loaded via
-    [`data.table::fread()`](https://rdrr.io/pkg/data.table/man/fread.html)
-    and new results are appended. Ensure column names match when
-    appending (default: `FALSE`).
+  - `db_file`: Optional DuckDB filename for search progress, requests
+    and candidates. Relative filenames are resolved under `path`. If
+    omitted, a CSV job uses `<file>.duckdb`. With both filenames
+    omitted, the search runs in memory.
+
+  - `overwrite`: Start a fresh search when `TRUE`. When `FALSE` (the
+    default), resume completed queries with matching settings.
 
   - `credentials`: A named list with a Brave Search API key under
     `"key"` or `"SCRAPING_APIKEY_BRAVE"`. If omitted,
     [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
     reads the key from the environment variable `SCRAPING_APIKEY_BRAVE`
-    when it runs. See also
+    when it runs. Printed and exported configurations omit the key. To
+    access explicitly supplied credentials use `cfg$get("credentials")`.
+    See also
     [`getBraveCreds()`](https://statistikat.github.io/taRantula/reference/getBraveCreds.md).
 
 - `path`:
 
   Path to the directory where project data are stored. Overrides the
-  `path` setting in `config_file`.
+  `path` setting in `config_file` when supplied.
 
 - `...`:
 
@@ -185,6 +193,44 @@ The load precedence is:
 #### Returns
 
 A configured object of class `cfg_search`.
+
+------------------------------------------------------------------------
+
+### `cfg_search$load_config()`
+
+Load and validate all effective search settings.
+
+#### Usage
+
+    cfg_search$load_config(config_file = NULL, ...)
+
+#### Arguments
+
+- `config_file`:
+
+  Optional path to a YAML configuration file.
+
+- `...`:
+
+  Named overrides applied after YAML values.
+
+#### Returns
+
+A named list of search settings.
+
+------------------------------------------------------------------------
+
+### `cfg_search$show_config()`
+
+Return the current search settings with credentials omitted.
+
+#### Usage
+
+    cfg_search$show_config()
+
+#### Returns
+
+A named list suitable for printing and YAML export.
 
 ------------------------------------------------------------------------
 
@@ -208,7 +254,7 @@ A named list containing default values for:
 
 - `print_every_n` – progress message interval
 
-- `save_every_n` – save interval
+- `save_every_n` – CSV snapshot interval
 
 - `provider` – search API provider
 
@@ -222,9 +268,11 @@ A named list containing default values for:
 
 - `max_query_rate` – queries per 100 seconds
 
-- `file` – output file (or `NULL`)
+- `file` – optional CSV output file
 
-- `overwrite` – overwrite output file or append
+- `db_file` – optional DuckDB file for search state
+
+- `overwrite` – start a fresh search or resume
 
 - `credentials` – list with explicitly supplied credentials
 

@@ -68,5 +68,5 @@ html <- "<html><body><a href='/about'>About</a></body></html>"
 extractLinks(html, baseurl = "https://example.com")
 #>                         href  label          source_url          scraped_at
 #>                       <char> <char>              <char>              <POSc>
-#> 1: https://example.com/about  About https://example.com 2026-12-09 19:43:38
+#> 1: https://example.com/about  About https://example.com 2026-12-22 08:37:07
 ```

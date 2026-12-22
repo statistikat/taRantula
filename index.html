@@ -148,6 +148,9 @@
 <span><span class="va">queries</span><span class="op">$</span><span class="va">query</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/buildQuery.html">buildQuery</a></span><span class="op">(</span><span class="va">queries</span>, selectCols <span class="op">=</span> <span class="st">"term"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">cfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/paramsBraveSearch.html">paramsBraveSearch</a></span><span class="op">(</span></span>
+<span>  path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/getwd.html" class="external-link">getwd</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  db_file <span class="op">=</span> <span class="st">"companies.duckdb"</span>,</span>
+<span>  file <span class="op">=</span> <span class="st">"candidates.csv"</span>,</span>
 <span>  id_col <span class="op">=</span> <span class="st">"id"</span>,</span>
 <span>  query_col <span class="op">=</span> <span class="st">"query"</span>,</span>
 <span>  count <span class="op">=</span> <span class="fl">20</span>,</span>
@@ -157,6 +160,14 @@
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">urls</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/searchURL.html">searchURL</a></span><span class="op">(</span><span class="va">cfg</span>, <span class="va">queries</span><span class="op">)</span></span></code></pre></div>
+<p>Use a persistent directory for jobs that span R sessions. Each company ID must be unique within the input. <code><a href="reference/buildQuery.html">buildQuery()</a></code> skips missing and blank components and rejects rows with no search terms.</p>
+<p>DuckDB saves each completed query and its ranked candidates together. Calling <code><a href="reference/searchURL.html">searchURL()</a></code> again retries pending and failed queries. Completed results are reused when the ID, query text and search settings match, including the requested fields, result count and normalized domain exclusions. A corrected query gets its own history. The returned table and CSV contain only the current input’s candidates.</p>
+<p>With just <code>file</code> configured, the database is <code>&lt;file&gt;.duckdb</code>. With just <code>db_file</code>, the search writes directly to DuckDB. Omitting both runs in memory. Use one database per job. Setting <code>overwrite = TRUE</code> clears the job’s query, candidate and attempt history.</p>
+<p>To inspect failures and empty results after the search, join the tables on <code>query_id</code> or read the status counts directly.</p>
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">con</span> <span class="op">&lt;-</span> <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbConnect.html" class="external-link">dbConnect</a></span><span class="op">(</span><span class="fu">duckdb</span><span class="fu">::</span><span class="fu"><a href="https://r.duckdb.org/reference/duckdb.html" class="external-link">duckdb</a></span><span class="op">(</span><span class="op">)</span>, dbdir <span class="op">=</span> <span class="st">"companies.duckdb"</span>, read_only <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbGetQuery.html" class="external-link">dbGetQuery</a></span><span class="op">(</span><span class="va">con</span>, <span class="st">"SELECT status, count(*) AS queries FROM search_queries GROUP BY status"</span><span class="op">)</span></span>
+<span><span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">con</span>, shutdown <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="production-deployment">Production Deployment<a class="anchor" aria-label="anchor" href="#production-deployment"></a>

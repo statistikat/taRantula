@@ -256,11 +256,11 @@ cfg <- paramsScraper(base_dir = tempdir(), project = "my-project")
 # Write current configuration to file
 f <- tempfile(fileext = ".yaml")
 cfg$export(f)
-#> ℹ Current configuration for 'cfg_scraper' written to '/tmp/Rtmpp7Tnbu/file1caa23ae0f60.yaml'.
+#> ℹ Current configuration for 'cfg_scraper' written to '/tmp/RtmpHCjdm1/file19464ca0cb16.yaml'.
 
 # Load from exported config-file and override
 cfg <- paramsScraper(config_file = f, project = "some-other-proj")
-#> ℹ Configuration loaded from '/tmp/Rtmpp7Tnbu/file1caa23ae0f60.yaml' for cfg_scraper
+#> ℹ Configuration loaded from '/tmp/RtmpHCjdm1/file19464ca0cb16.yaml' for cfg_scraper
 try(file.remove(f))
 #> [1] TRUE
 
@@ -270,7 +270,7 @@ cfg$show_config()
 #> [1] "some-other-proj"
 #> 
 #> $base_dir
-#> [1] "/tmp/Rtmpp7Tnbu/file1caa2525307a/reference"
+#> [1] "/tmp/RtmpHCjdm1/file19466c0dfeb8/reference"
 #> 
 #> $urls
 #> list()

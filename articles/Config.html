@@ -129,6 +129,9 @@ it runs.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Set up a Brave Search task with a URL blacklist</span></span>
 <span><span class="va">bcfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paramsBraveSearch.html">paramsBraveSearch</a></span><span class="op">(</span></span>
+<span>  path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/getwd.html" class="external-link">getwd</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  db_file <span class="op">=</span> <span class="st">"companies.duckdb"</span>,</span>
+<span>  file <span class="op">=</span> <span class="st">"candidates.csv"</span>,</span>
 <span>  id_col <span class="op">=</span> <span class="st">"id"</span>,</span>
 <span>  query_col <span class="op">=</span> <span class="st">"query"</span>,</span>
 <span>  count <span class="op">=</span> <span class="fl">20</span>,</span>
@@ -139,6 +142,33 @@ it runs.</p>
 <span></span>
 <span><span class="co"># Current state</span></span>
 <span><span class="va">bcfg</span><span class="op">$</span><span class="fu">show_config</span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<p>Set <code>path</code> to an existing, persistent directory for
+cross-session jobs. Without a configured path, the default is R’s
+session-specific <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code>. Relative filenames use the path
+from YAML unless the caller supplies <code>path</code>. Printed and
+exported search settings omit credentials.</p>
+<p>Each successful request commits its outcome and candidates together
+in DuckDB. <code>save_every_n</code> controls intermediate CSV exports.
+Setting it to zero keeps the final CSV and disables intermediate
+snapshots. The CSV and return value reflect the current input in row and
+rank order. Setting <code>overwrite = TRUE</code> clears the three
+search tables, including the attempt history, for a fresh job.</p>
+<p>The <code>search_queries</code> table stores company IDs as text, the
+submitted query, effective settings, result counts and timestamps. Its
+<code>query_id</code> links to <code>search_attempts</code> for HTTP
+status and error codes and to <code>search_candidates</code> for the
+requested attributes and original rankings. A query with status
+<code>success</code>, <code>no_hits</code> or <code>all_filtered</code>
+is complete. Pending and failed queries run again on restart. Only local
+exclusions are counted as filtered when Brave has already applied
+Goggles.</p>
+<p>When migrating a legacy CSV, use the original input and settings on
+the first run. Older files lack query fingerprints. The importer
+associates ranked candidates and confirmed empty IDs from the adjacent
+<code>.no-results.rds</code> with that input and marks their source as
+<code>legacy</code>. It repeats searches with ambiguous ID-only rows,
+conflicting ranks or candidates that violate current exclusions. Keep
+the DuckDB file for subsequent restarts.</p>
 <hr>
 </div>
 <div class="section level2">

@@ -69,7 +69,7 @@ credentials are omitted from the configuration.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">paramsBraveSearch</span><span class="op">(</span>config_file <span class="op">=</span> <span class="cn">NULL</span>, path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">paramsBraveSearch</span><span class="op">(</span>config_file <span class="op">=</span> <span class="cn">NULL</span>, path <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -85,12 +85,14 @@ credentials are omitted from the configuration.</p>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
-<dd><p>Path to a directory used for storing downloaded data.
-Defaults to <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code>.</p></dd>
+<dd><p>Directory for relative CSV and DuckDB filenames. When omitted,
+use the YAML setting or <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code> if the YAML omits it.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Additional named configuration overrides.
+Use <code>db_file</code> to store durable search progress and <code>file</code> for CSV output.
+A CSV automatically gets a companion <code>&lt;file&gt;.duckdb</code> unless <code>db_file</code> is set.
 Use <code>count</code> to request 1 to 20 results per query (default: <code>10</code>).
 Use <code>blacklisted_urls</code> to discard domains through inline Goggles rules
 and local domain filtering.</p></dd>
@@ -120,14 +122,14 @@ and local domain filtering.</p></dd>
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
 <p></p><ul><li><p><a href="#method-cfg_search-initialize"><code>cfg_search$new()</code></a></p></li>
+<li><p><a href="#method-cfg_search-load_config"><code>cfg_search$load_config()</code></a></p></li>
+<li><p><a href="#method-cfg_search-show_config"><code>cfg_search$show_config()</code></a></p></li>
 <li><p><a href="#method-cfg_search-defaults"><code>cfg_search$defaults()</code></a></p></li>
 <li><p><a href="#method-cfg_search-clone"><code>cfg_search$clone()</code></a></p></li>
 </ul></div><p><details><summary>Inherited methods</summary><ul><li><code>params_manager$export()</code></li>
   <li><code>params_manager$get()</code></li>
-  <li><code>params_manager$load_config()</code></li>
   <li><code>params_manager$print()</code></li>
   <li><code>params_manager$set()</code></li>
-  <li><code>params_manager$show_config()</code></li>
   <li><code>params_manager$update()</code></li>
   <li><code>params_manager$write_defaults()</code></li>
 </ul></details></p><hr><a id="method-cfg_search-initialize"></a><div class="section">
@@ -138,7 +140,7 @@ and local domain filtering.</p></dd>
 <li><p>Programmatic overrides via <code>...</code></p></li>
 </ol><p></p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/paramsBraveSearch.html">cfg_search</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span>config_file <span class="op">=</span> <span class="cn">NULL</span>, path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div><p></p></div>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/paramsBraveSearch.html">cfg_search</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span>config_file <span class="op">=</span> <span class="cn">NULL</span>, path <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>config_file</code></dt>
@@ -149,8 +151,9 @@ Supported settings include:</p><ul><li><p><code>path</code>: Directory where out
 via <code><a href="buildQuery.html">buildQuery()</a></code> (default: <code>NULL</code>).</p></li>
 <li><p><code>print_every_n</code>: Interval in queries for displaying progress
 messages. Set to <code>0</code> to disable these messages (default: <code>100</code>).</p></li>
-<li><p><code>save_every_n</code>: Interval in queries for saving intermediate
-results. Set to <code>0</code> to save only after the search (default: <code>500</code>).</p></li>
+<li><p><code>save_every_n</code>: Interval in queries between optional CSV snapshots
+(default: <code>500</code>). Set to <code>0</code> to disable intermediate CSV snapshots.
+DuckDB records progress after each query.</p></li>
 <li><p><code>provider</code>: Search API provider (<code>"brave"</code>).</p></li>
 <li><p><code>count</code>: Number of results to request per query, from 1 to 20
 (default: <code>10</code>).</p></li>
@@ -167,21 +170,25 @@ the search waits before sending another query. Set to <code>0</code> to disable
 the daily limit (default: <code>10000</code>).</p></li>
 <li><p><code>max_query_rate</code>: Maximum number of queries allowed per 100 seconds.
 Set to <code>0</code> to disable this limit (default: <code>100</code>).</p></li>
-<li><p><code>file</code>: Filename (relative to <code>path</code>) for saving results. If <code>NULL</code>,
-results are not written to disk. Uses <code><a href="https://rdrr.io/pkg/data.table/man/fwrite.html" class="external-link">data.table::fwrite()</a></code>
-internally.</p></li>
-<li><p><code>overwrite</code>: Logical. If <code>TRUE</code>, existing files are overwritten. If <code>FALSE</code>,
-existing data are loaded via <code><a href="https://rdrr.io/pkg/data.table/man/fread.html" class="external-link">data.table::fread()</a></code> and new results are
-appended. Ensure column names match when appending (default: <code>FALSE</code>).</p></li>
+<li><p><code>file</code>: Optional CSV filename for ranked candidates. Relative
+filenames are resolved under <code>path</code> (default: <code>NULL</code>).</p></li>
+<li><p><code>db_file</code>: Optional DuckDB filename for search progress, requests
+and candidates. Relative filenames are resolved under <code>path</code>.
+If omitted, a CSV job uses <code>&lt;file&gt;.duckdb</code>. With both filenames
+omitted, the search runs in memory.</p></li>
+<li><p><code>overwrite</code>: Start a fresh search when <code>TRUE</code>. When <code>FALSE</code>
+(the default), resume completed queries with matching settings.</p></li>
 <li><p><code>credentials</code>: A named list with a Brave Search API key under <code>"key"</code>
 or <code>"SCRAPING_APIKEY_BRAVE"</code>. If omitted, <code><a href="searchURL.html">searchURL()</a></code> reads the key
 from the environment variable <code>SCRAPING_APIKEY_BRAVE</code> when it runs.
+Printed and exported configurations omit the key. To access
+explicitly supplied credentials use <code>cfg$get("credentials")</code>.
 See also <code><a href="getBraveCreds.html">getBraveCreds()</a></code>.</p></li>
 </ul></dd>
 
       <dt><code>path</code></dt>
 <dd><p>Path to the directory where project data are stored.
-Overrides the <code>path</code> setting in <code>config_file</code>.</p></dd>
+Overrides the <code>path</code> setting in <code>config_file</code> when supplied.</p></dd>
 
       <dt><code>...</code></dt>
 <dd><p>Named arguments used to override specific configuration settings.
@@ -196,26 +203,61 @@ These take precedence over both <code>config_file</code> and default values.</p>
 
 </div>
 
+<p></p><hr><a id="method-cfg_search-load_config"></a><div class="section">
+<h3 id="cfg-search-load-config-"><code>cfg_search$load_config()</code><a class="anchor" aria-label="anchor" href="#cfg-search-load-config-"></a></h3>
+<p>Load and validate all effective search settings.</p><div class="section">
+<h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">cfg_search</span><span class="op">$</span><span class="fu">load_config</span><span class="op">(</span>config_file <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>config_file</code></dt>
+<dd><p>Optional path to a YAML configuration file.</p></dd>
+
+      <dt><code>...</code></dt>
+<dd><p>Named overrides applied after YAML values.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
+<p>A named list of search settings.</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-cfg_search-show_config"></a><div class="section">
+<h3 id="cfg-search-show-config-"><code>cfg_search$show_config()</code><a class="anchor" aria-label="anchor" href="#cfg-search-show-config-"></a></h3>
+<p>Return the current search settings with credentials omitted.</p><div class="section">
+<h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">cfg_search</span><span class="op">$</span><span class="fu">show_config</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
+<p>A named list suitable for printing and YAML export.</p>
+</div>
+
+</div>
+
 <p></p><hr><a id="method-cfg_search-defaults"></a><div class="section">
 <h3 id="cfg-search-defaults-"><code>cfg_search$defaults()</code><a class="anchor" aria-label="anchor" href="#cfg-search-defaults-"></a></h3>
 <p>Return the default configuration settings for Search.</p><div class="section">
-<h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
+<h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">cfg_search</span><span class="op">$</span><span class="fu">defaults</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
+<h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>A named list containing default values for:</p><ul><li><p><code>path</code> – directory to store output</p></li>
 <li><p><code>id_col</code> – identifier column</p></li>
 <li><p><code>query_col</code> – column containing query strings</p></li>
 <li><p><code>print_every_n</code> – progress message interval</p></li>
-<li><p><code>save_every_n</code> – save interval</p></li>
+<li><p><code>save_every_n</code> – CSV snapshot interval</p></li>
 <li><p><code>provider</code> – search API provider</p></li>
 <li><p><code>count</code> – number of results to request per query</p></li>
 <li><p><code>scrape_attributes</code> – which search result fields to keep</p></li>
 <li><p><code>verbose</code> – print progress messages</p></li>
 <li><p><code>max_queries</code> – maximum queries per 24h</p></li>
 <li><p><code>max_query_rate</code> – queries per 100 seconds</p></li>
-<li><p><code>file</code> – output file (or <code>NULL</code>)</p></li>
-<li><p><code>overwrite</code> – overwrite output file or append</p></li>
+<li><p><code>file</code> – optional CSV output file</p></li>
+<li><p><code>db_file</code> – optional DuckDB file for search state</p></li>
+<li><p><code>overwrite</code> – start a fresh search or resume</p></li>
 <li><p><code>credentials</code> – list with explicitly supplied credentials</p></li>
 <li><p><code>blacklisted_urls</code> – domains or URLs to discard for Brave Search</p></li>
 </ul><p></p>
@@ -226,10 +268,10 @@ These take precedence over both <code>config_file</code> and default values.</p>
 <p></p><hr><a id="method-cfg_search-clone"></a><div class="section">
 <h3 id="cfg-search-clone-"><code>cfg_search$clone()</code><a class="anchor" aria-label="anchor" href="#cfg-search-clone-"></a></h3>
 <p>The objects of this class are cloneable with this method.</p><div class="section">
-<h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
+<h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">cfg_search</span><span class="op">$</span><span class="fu">clone</span><span class="op">(</span>deep <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
+<h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>deep</code></dt>
 <dd><p>Whether to make a deep clone.</p></dd>
 

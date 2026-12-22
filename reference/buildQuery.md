@@ -1,8 +1,8 @@
 # Build Encoded Search Queries
 
 Constructs URL‑encoded search queries from selected columns in a data
-frame or data table. This function is typically used to prepare query
-strings for search APIs.
+frame or data table. Missing and blank components are omitted. Each row
+must contain at least one non-empty component.
 
 ## Usage
 

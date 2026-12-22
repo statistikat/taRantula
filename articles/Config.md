@@ -72,6 +72,9 @@ reads `SCRAPING_APIKEY_BRAVE` when it runs.
 
 # Set up a Brave Search task with a URL blacklist
 bcfg <- paramsBraveSearch(
+  path = getwd(),
+  db_file = "companies.duckdb",
+  file = "candidates.csv",
   id_col = "id",
   query_col = "query",
   count = 20,
@@ -83,6 +86,35 @@ bcfg <- paramsBraveSearch(
 # Current state
 bcfg$show_config()
 ```
+
+Set `path` to an existing, persistent directory for cross-session jobs.
+Without a configured path, the default is R’s session-specific
+[`tempdir()`](https://rdrr.io/r/base/tempfile.html). Relative filenames
+use the path from YAML unless the caller supplies `path`. Printed and
+exported search settings omit credentials.
+
+Each successful request commits its outcome and candidates together in
+DuckDB. `save_every_n` controls intermediate CSV exports. Setting it to
+zero keeps the final CSV and disables intermediate snapshots. The CSV
+and return value reflect the current input in row and rank order.
+Setting `overwrite = TRUE` clears the three search tables, including the
+attempt history, for a fresh job.
+
+The `search_queries` table stores company IDs as text, the submitted
+query, effective settings, result counts and timestamps. Its `query_id`
+links to `search_attempts` for HTTP status and error codes and to
+`search_candidates` for the requested attributes and original rankings.
+A query with status `success`, `no_hits` or `all_filtered` is complete.
+Pending and failed queries run again on restart. Only local exclusions
+are counted as filtered when Brave has already applied Goggles.
+
+When migrating a legacy CSV, use the original input and settings on the
+first run. Older files lack query fingerprints. The importer associates
+ranked candidates and confirmed empty IDs from the adjacent
+`.no-results.rds` with that input and marks their source as `legacy`. It
+repeats searches with ambiguous ID-only rows, conflicting ranks or
+candidates that violate current exclusions. Keep the DuckDB file for
+subsequent restarts.
 
 ------------------------------------------------------------------------
 

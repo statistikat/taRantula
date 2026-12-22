@@ -63,13 +63,11 @@ search queries were constructed.</p></dd>
 
 
 <dt id="arg-file">file<a class="anchor" aria-label="anchor" href="#arg-file"></a></dt>
-<dd><p>Optional CSV filename to which results will be written. If the
-file exists and <code>overwrite = FALSE</code> is set in <code>cfg</code>, searches with saved
-candidates or a confirmed empty result are skipped. The adjacent
-<code>&lt;file&gt;.no-results.rds</code> stores the IDs of successful searches without
-candidates. Keep the two files together when moving or copying a job.
-Defaults to the configured filename, resolved relative to the configured
-path.</p></dd>
+<dd><p>Optional CSV output for the current input. Defaults to the
+configured filename under <code>path</code>. On first use, existing CSV candidates
+and confirmed empty IDs from <code>&lt;file&gt;.no-results.rds</code> are associated with
+the supplied queries and settings. Use the original input for migration.
+After migration the database is the source for resuming and rebuilding CSVs.</p></dd>
 
 
 <dt id="arg-query-col">query_col<a class="anchor" aria-label="anchor" href="#arg-query-col"></a></dt>
@@ -86,7 +84,20 @@ to the configured query column.</p></dd>
 </ul></div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>Set <code>SCRAPING_APIKEY_BRAVE</code> or supply credentials in the search configuration.</p>
+    <p>Set <code>SCRAPING_APIKEY_BRAVE</code> or supply credentials in the search configuration.
+Each row needs a unique, non-missing ID. Configure <code>db_file</code> to persist
+queries, attempts, and ranked candidates in DuckDB. A CSV job defaults to
+a database at <code>&lt;file&gt;.duckdb</code>. Omitting both filenames runs in memory.</p>
+<p>With <code>overwrite = FALSE</code>, a completed search is reused when its ID, query
+text, and result settings match. Changing the query, requested fields,
+count, or excluded domains creates a new version. The database retains
+earlier versions. A failed or pending search is retried on the next call.
+With <code>overwrite = TRUE</code>, the three search tables are cleared for a fresh job.</p>
+<p><code>search_queries</code> records each query's status, raw and retained counts, and
+timestamps. <code>search_attempts</code> records HTTP status and error codes per attempt.
+<code>search_candidates</code> stores the requested fields and original Brave ranks.
+Join the tables on <code>query_id</code>. Successful searches with no hits (<code>no_hits</code>)
+and those with every candidate excluded locally (<code>all_filtered</code>) are complete.</p>
     </div>
 
     <div class="section level2">
