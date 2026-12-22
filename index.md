@@ -33,8 +33,8 @@ validation:
 - **[`paramsScraper()`](https://statistikat.github.io/taRantula/reference/paramsScraper.md)**:
   Configures general web crawling and browser rendering settings.
 - **[`paramsBraveSearch()`](https://statistikat.github.io/taRantula/reference/paramsBraveSearch.md)**
-  configures Brave Search result counts, rate limits, and optional
-  domain blacklists.
+  configures Brave Search languages, pagination, retries, rate limits
+  and optional domain blacklists.
 - **YAML Support**: Imports and exports configuration files for
   reproducible pipelines.
 
@@ -95,8 +95,9 @@ scraper$stop()
 ## Search URL Candidates
 
 Set `SCRAPING_APIKEY_BRAVE` in your environment or in `.Renviron` for
-local R sessions. `count` controls how many results Brave is asked to
-return per query, from 1 to 20.
+local R sessions. By default, taRantula asks for one page of ten results
+in German for Austria. This example requests up to two pages and turns
+off spelling corrections to keep the company name as entered.
 
 ``` r
 
@@ -114,7 +115,9 @@ cfg <- paramsBraveSearch(
   file = "candidates.csv",
   id_col = "id",
   query_col = "query",
-  count = 20,
+  country = "AT", search_lang = "de", ui_lang = "de-AT",
+  count = 10, max_pages = 2, spellcheck = FALSE,
+  max_retries = 3, timeout = 30,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet"),
   verbose = FALSE
@@ -123,20 +126,28 @@ cfg <- paramsBraveSearch(
 urls <- searchURL(cfg, queries)
 ```
 
+Use `count` for results per page (1–20) and `max_pages` for the page
+limit (1–10). Each additional page costs another request. The search
+stops when Brave stops reporting more results or returns an empty page.
+If a URL reappears on a later page, the first rank is kept. The
+[configuration
+guide](https://statistikat.github.io/taRantula/articles/Config.html)
+covers the options and YAML examples.
+
 Use a persistent directory for jobs that span R sessions. Each company
 ID must be unique within the input.
 [`buildQuery()`](https://statistikat.github.io/taRantula/reference/buildQuery.md)
 skips missing and blank components and rejects rows with no search
 terms.
 
-DuckDB saves each completed query and its ranked candidates together.
-Calling
+DuckDB saves a query’s candidates together after all its pages succeed.
+If a later page fails, calling
 [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
-again retries pending and failed queries. Completed results are reused
-when the ID, query text and search settings match, including the
-requested fields, result count and normalized domain exclusions. A
-corrected query gets its own history. The returned table and CSV contain
-only the current input’s candidates.
+again restarts that company from page one. Changes to the query,
+languages, country, spellcheck, page size, page limit, requested fields
+or exclusions create a new version. Changing `timeout` or `max_retries`
+preserves completed results. The returned table and CSV contain only the
+current input’s candidates.
 
 With just `file` configured, the database is `<file>.duckdb`. With just
 `db_file`, the search writes directly to DuckDB. Omitting both runs in

@@ -142,8 +142,12 @@ configuration and initializing the scraper.</li>
 </h3>
 <p>Set <code>SCRAPING_APIKEY_BRAVE</code> to your Brave Search API key.
 Use <code><a href="../reference/paramsBraveSearch.html">paramsBraveSearch()</a></code> to configure the search and
-<code><a href="../reference/buildQuery.html">buildQuery()</a></code> to form search terms from one or more
-columns.</p>
+<code><a href="../reference/buildQuery.html">buildQuery()</a></code> to form search terms from one or more columns.
+The defaults request one page of ten results in German for Austria. Set
+<code>max_pages</code> to request more pages and
+<code>spellcheck = FALSE</code> to preserve unusual company names. See
+the <a href="Config.html">configuration guide</a> for language, timeout
+and retry settings.</p>
 </div>
 <div class="section level3">
 <h3 id="brave-search-with-a-url-blacklist">Brave Search with a URL blacklist<a class="anchor" aria-label="anchor" href="#brave-search-with-a-url-blacklist"></a>
@@ -164,6 +168,8 @@ links.</p>
 <span><span class="va">cfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paramsBraveSearch.html">paramsBraveSearch</a></span><span class="op">(</span></span>
 <span>  id_col <span class="op">=</span> <span class="st">"id"</span>,</span>
 <span>  query_col <span class="op">=</span> <span class="st">"query"</span>,</span>
+<span>  country <span class="op">=</span> <span class="st">"AT"</span>, search_lang <span class="op">=</span> <span class="st">"de"</span>, ui_lang <span class="op">=</span> <span class="st">"de-AT"</span>,</span>
+<span>  count <span class="op">=</span> <span class="fl">10</span>, max_pages <span class="op">=</span> <span class="fl">2</span>, spellcheck <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  blacklisted_urls <span class="op">=</span> <span class="st">"https://www.st-georgen-kreischberg.gv.at/"</span>,</span>
 <span>  scrape_attributes <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"title"</span>, <span class="st">"link"</span>, <span class="st">"displayLink"</span>, <span class="st">"snippet"</span><span class="op">)</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span></span>

@@ -120,12 +120,10 @@ vector syntax for nested paths.</p>
 <h2 id="using-the-configuration-for-brave-search">Using the Configuration for Brave Search<a class="anchor" aria-label="anchor" href="#using-the-configuration-for-brave-search"></a>
 </h2>
 <p>Initialize the search configuration with
-<code><a href="../reference/paramsBraveSearch.html">paramsBraveSearch()</a></code>. The <code>count</code> setting
-controls how many results to request per query, from 1 to 20. Use
-<code>blacklisted_urls</code> to discard domains from results through
-inline Brave Goggles rules and local domain filtering.
-<code><a href="../reference/searchURL.html">searchURL()</a></code> reads <code>SCRAPING_APIKEY_BRAVE</code> when
-it runs.</p>
+<code><a href="../reference/paramsBraveSearch.html">paramsBraveSearch()</a></code>. Use <code>blacklisted_urls</code> to
+discard domains through inline Brave Goggles rules and local domain
+filtering. <code><a href="../reference/searchURL.html">searchURL()</a></code> reads
+<code>SCRAPING_APIKEY_BRAVE</code> when it needs to send a request.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Set up a Brave Search task with a URL blacklist</span></span>
 <span><span class="va">bcfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paramsBraveSearch.html">paramsBraveSearch</a></span><span class="op">(</span></span>
@@ -134,7 +132,9 @@ it runs.</p>
 <span>  file <span class="op">=</span> <span class="st">"candidates.csv"</span>,</span>
 <span>  id_col <span class="op">=</span> <span class="st">"id"</span>,</span>
 <span>  query_col <span class="op">=</span> <span class="st">"query"</span>,</span>
-<span>  count <span class="op">=</span> <span class="fl">20</span>,</span>
+<span>  country <span class="op">=</span> <span class="st">"AT"</span>, search_lang <span class="op">=</span> <span class="st">"de"</span>, ui_lang <span class="op">=</span> <span class="st">"de-AT"</span>,</span>
+<span>  count <span class="op">=</span> <span class="fl">10</span>, max_pages <span class="op">=</span> <span class="fl">2</span>, spellcheck <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  max_retries <span class="op">=</span> <span class="fl">3</span>, timeout <span class="op">=</span> <span class="fl">30</span>,</span>
 <span>  blacklisted_urls <span class="op">=</span> <span class="st">"https://www.st-georgen-kreischberg.gv.at/"</span>,</span>
 <span>  scrape_attributes <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"title"</span>, <span class="st">"link"</span>, <span class="st">"displayLink"</span>, <span class="st">"snippet"</span><span class="op">)</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span></span>
@@ -142,17 +142,124 @@ it runs.</p>
 <span></span>
 <span><span class="co"># Current state</span></span>
 <span><span class="va">bcfg</span><span class="op">$</span><span class="fu">show_config</span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<div class="section level3">
+<h3 id="request-settings">Request settings<a class="anchor" aria-label="anchor" href="#request-settings"></a>
+</h3>
+<table class="table">
+<colgroup>
+<col width="33%">
+<col width="33%">
+<col width="33%">
+</colgroup>
+<thead><tr class="header">
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td><code>country</code></td>
+<td><code>"AT"</code></td>
+<td>Target country. Use <code>"ALL"</code> for worldwide results.</td>
+</tr>
+<tr class="even">
+<td><code>search_lang</code></td>
+<td><code>"de"</code></td>
+<td>Preferred language of the results.</td>
+</tr>
+<tr class="odd">
+<td><code>ui_lang</code></td>
+<td><code>"de-AT"</code></td>
+<td>Locale for response metadata.</td>
+</tr>
+<tr class="even">
+<td><code>spellcheck</code></td>
+<td><code>TRUE</code></td>
+<td>Allow Brave to correct the query. Set to <code>FALSE</code> for
+names with unusual spellings.</td>
+</tr>
+<tr class="odd">
+<td><code>count</code></td>
+<td><code>10</code></td>
+<td>Results requested per page, from 1 to 20.</td>
+</tr>
+<tr class="even">
+<td><code>max_pages</code></td>
+<td><code>1</code></td>
+<td>Maximum pages per company, from 1 to 10.</td>
+</tr>
+<tr class="odd">
+<td><code>max_retries</code></td>
+<td><code>3</code></td>
+<td>Extra attempts per page for HTTP 429 with code
+<code>RATE_LIMITED</code>. Zero disables retries.</td>
+</tr>
+<tr class="even">
+<td><code>timeout</code></td>
+<td><code>30</code></td>
+<td>Seconds per HTTP attempt, at least 0.001. Fractional seconds are
+allowed.</td>
+</tr>
+</tbody>
+</table>
+<p>Use the codes listed in the <a href="https://api-dashboard.search.brave.com/api-reference/web/search/get" class="external-link">Brave
+Web Search reference</a>. All three locale settings are independent.
+Changing <code>country</code> alone leaves both languages unchanged. For
+example, save the following as <code>brave.yaml</code> for
+French-language results in Switzerland.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="fu">country</span><span class="kw">:</span><span class="at"> </span><span class="st">"CH"</span></span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a><span class="fu">search_lang</span><span class="kw">:</span><span class="at"> </span><span class="st">"fr"</span></span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a><span class="fu">ui_lang</span><span class="kw">:</span><span class="at"> </span><span class="st">"fr-CH"</span></span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="fu">spellcheck</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="fu">count</span><span class="kw">:</span><span class="at"> </span><span class="dv">10</span></span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="fu">max_pages</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
+<span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a><span class="fu">max_retries</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
+<span id="cb4-8"><a href="#cb4-8" tabindex="-1"></a><span class="fu">timeout</span><span class="kw">:</span><span class="at"> </span><span class="dv">15</span></span></code></pre></div>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">cfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paramsBraveSearch.html">paramsBraveSearch</a></span><span class="op">(</span><span class="st">"brave.yaml"</span>, id_col <span class="op">=</span> <span class="st">"id"</span>, query_col <span class="op">=</span> <span class="st">"query"</span><span class="op">)</span></span>
+<span><span class="va">cfg</span><span class="op">$</span><span class="fu">update</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>count <span class="op">=</span> <span class="fl">5</span>, max_pages <span class="op">=</span> <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">cfg</span><span class="op">$</span><span class="fu">export</span><span class="op">(</span><span class="st">"brave-updated.yaml"</span><span class="op">)</span></span></code></pre></div>
+</div>
+<div class="section level3">
+<h3 id="pages-ranks-and-retries">Pages, ranks and retries<a class="anchor" aria-label="anchor" href="#pages-ranks-and-retries"></a>
+</h3>
+<p>Each page uses a separate request and counts toward
+<code>max_query_rate</code> and <code>max_queries</code>. The search
+starts at offset zero. It requests the next page only when the current
+page has results, Brave sets <code>query.more_results_available</code>
+to true and the page limit allows it. A page entirely excluded by local
+filtering can still lead to another page.</p>
+<p>For <code>count = 10</code>, the first result of the second page has
+<code>position = 11</code>, even when the first page was short. If an
+exact URL occurs on several pages, the search keeps its first
+occurrence. Positions retain gaps from overlapping pages and excluded
+domains.</p>
+<p>By default, each page gets one initial attempt and up to three
+retries. Temporary rate limits use Brave’s reset header when available.
+Quota and authentication errors stop the job immediately. DuckDB records
+every attempt with its zero-based <code>page_offset</code>, including
+retries. Attempts from databases created before pagination have offset
+zero.</p>
+</div>
+<div class="section level3">
+<h3 id="resuming-a-job">Resuming a job<a class="anchor" aria-label="anchor" href="#resuming-a-job"></a>
+</h3>
 <p>Set <code>path</code> to an existing, persistent directory for
 cross-session jobs. Without a configured path, the default is R’s
 session-specific <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code>. Relative filenames use the path
 from YAML unless the caller supplies <code>path</code>. Printed and
 exported search settings omit credentials.</p>
-<p>Each successful request commits its outcome and candidates together
-in DuckDB. <code>save_every_n</code> controls intermediate CSV exports.
-Setting it to zero keeps the final CSV and disables intermediate
-snapshots. The CSV and return value reflect the current input in row and
-rank order. Setting <code>overwrite = TRUE</code> clears the three
-search tables, including the attempt history, for a fresh job.</p>
+<p>DuckDB saves a company’s outcome and candidates together after all
+requested pages succeed. If the second page fails, the next run restarts
+that company from the first page. Completed companies with matching
+settings are skipped. A change to the country, either language,
+spellcheck, page size or page limit creates a new query version.
+Changing retry or timeout settings preserves completed searches.</p>
+<p><code>save_every_n</code> controls intermediate CSV exports. Setting
+it to zero keeps the final CSV and disables intermediate snapshots. The
+CSV and return value reflect the current input in row and rank order.
+Setting <code>overwrite = TRUE</code> clears the three search tables,
+including the attempt history, for a fresh job.</p>
 <p>The <code>search_queries</code> table stores company IDs as text, the
 submitted query, effective settings, result counts and timestamps. Its
 <code>query_id</code> links to <code>search_attempts</code> for HTTP
@@ -167,9 +274,12 @@ the first run. Older files lack query fingerprints. The importer
 associates ranked candidates and confirmed empty IDs from the adjacent
 <code>.no-results.rds</code> with that input and marks their source as
 <code>legacy</code>. It repeats searches with ambiguous ID-only rows,
-conflicting ranks or candidates that violate current exclusions. Keep
-the DuckDB file for subsequent restarts.</p>
+conflicting ranks or candidates that violate current exclusions. A
+non-default locale, disabled spellcheck or a multi-page request triggers
+a fresh search for all legacy IDs. Keep the DuckDB file for subsequent
+restarts.</p>
 <hr>
+</div>
 </div>
 <div class="section level2">
 <h2 id="portability-exporting-and-importing-yaml">Portability: Exporting and Importing YAML<a class="anchor" aria-label="anchor" href="#portability-exporting-and-importing-yaml"></a>
@@ -180,7 +290,7 @@ settings with colleagues or use them in a CI/CD pipeline.</p>
 <div class="section level3">
 <h3 id="exporting">Exporting<a class="anchor" aria-label="anchor" href="#exporting"></a>
 </h3>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Save your current configuration</span></span>
 <span><span class="va">cfg</span><span class="op">$</span><span class="fu">export</span><span class="op">(</span><span class="st">"my_config.yaml"</span><span class="op">)</span></span>
 <span></span>
@@ -190,7 +300,7 @@ settings with colleagues or use them in a CI/CD pipeline.</p>
 <div class="section level3">
 <h3 id="importing">Importing<a class="anchor" aria-label="anchor" href="#importing"></a>
 </h3>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Recreate a scraper state from a YAML file</span></span>
 <span><span class="va">new_cfg</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paramsScraper.html">paramsScraper</a></span><span class="op">(</span>config_file <span class="op">=</span> <span class="st">"my_config.yaml"</span><span class="op">)</span></span></code></pre></div>
 <hr>
@@ -202,7 +312,7 @@ settings with colleagues or use them in a CI/CD pipeline.</p>
 <p>The <code>params_manager</code> provides strict type and range
 checking. If you attempt to set an invalid value, the package will throw
 an informative error immediately.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># This will trigger an error (port must be an integerish number &lt;= 65535)</span></span>
 <span><span class="kw"><a href="https://rdrr.io/r/base/try.html" class="external-link">try</a></span><span class="op">(</span><span class="va">cfg</span><span class="op">$</span><span class="fu">set</span><span class="op">(</span><span class="st">"selenium$port"</span>, <span class="fl">99999</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>

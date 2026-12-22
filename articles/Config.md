@@ -62,11 +62,10 @@ cfg$set("robots$check", FALSE)
 
 Initialize the search configuration with
 [`paramsBraveSearch()`](https://statistikat.github.io/taRantula/reference/paramsBraveSearch.md).
-The `count` setting controls how many results to request per query, from
-1 to 20. Use `blacklisted_urls` to discard domains from results through
-inline Brave Goggles rules and local domain filtering.
+Use `blacklisted_urls` to discard domains through inline Brave Goggles
+rules and local domain filtering.
 [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
-reads `SCRAPING_APIKEY_BRAVE` when it runs.
+reads `SCRAPING_APIKEY_BRAVE` when it needs to send a request.
 
 ``` r
 
@@ -77,7 +76,9 @@ bcfg <- paramsBraveSearch(
   file = "candidates.csv",
   id_col = "id",
   query_col = "query",
-  count = 20,
+  country = "AT", search_lang = "de", ui_lang = "de-AT",
+  count = 10, max_pages = 2, spellcheck = FALSE,
+  max_retries = 3, timeout = 30,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet"),
   verbose = FALSE
@@ -87,18 +88,83 @@ bcfg <- paramsBraveSearch(
 bcfg$show_config()
 ```
 
+### Request settings
+
+| Setting | Default | Meaning |
+|----|----|----|
+| `country` | `"AT"` | Target country. Use `"ALL"` for worldwide results. |
+| `search_lang` | `"de"` | Preferred language of the results. |
+| `ui_lang` | `"de-AT"` | Locale for response metadata. |
+| `spellcheck` | `TRUE` | Allow Brave to correct the query. Set to `FALSE` for names with unusual spellings. |
+| `count` | `10` | Results requested per page, from 1 to 20. |
+| `max_pages` | `1` | Maximum pages per company, from 1 to 10. |
+| `max_retries` | `3` | Extra attempts per page for HTTP 429 with code `RATE_LIMITED`. Zero disables retries. |
+| `timeout` | `30` | Seconds per HTTP attempt, at least 0.001. Fractional seconds are allowed. |
+
+Use the codes listed in the [Brave Web Search
+reference](https://api-dashboard.search.brave.com/api-reference/web/search/get).
+All three locale settings are independent. Changing `country` alone
+leaves both languages unchanged. For example, save the following as
+`brave.yaml` for French-language results in Switzerland.
+
+``` yaml
+country: "CH"
+search_lang: "fr"
+ui_lang: "fr-CH"
+spellcheck: false
+count: 10
+max_pages: 2
+max_retries: 1
+timeout: 15
+```
+
+``` r
+
+cfg <- paramsBraveSearch("brave.yaml", id_col = "id", query_col = "query")
+cfg$update(list(count = 5, max_pages = 3))
+cfg$export("brave-updated.yaml")
+```
+
+### Pages, ranks and retries
+
+Each page uses a separate request and counts toward `max_query_rate` and
+`max_queries`. The search starts at offset zero. It requests the next
+page only when the current page has results, Brave sets
+`query.more_results_available` to true and the page limit allows it. A
+page entirely excluded by local filtering can still lead to another
+page.
+
+For `count = 10`, the first result of the second page has
+`position = 11`, even when the first page was short. If an exact URL
+occurs on several pages, the search keeps its first occurrence.
+Positions retain gaps from overlapping pages and excluded domains.
+
+By default, each page gets one initial attempt and up to three retries.
+Temporary rate limits use Brave’s reset header when available. Quota and
+authentication errors stop the job immediately. DuckDB records every
+attempt with its zero-based `page_offset`, including retries. Attempts
+from databases created before pagination have offset zero.
+
+### Resuming a job
+
 Set `path` to an existing, persistent directory for cross-session jobs.
 Without a configured path, the default is R’s session-specific
 [`tempdir()`](https://rdrr.io/r/base/tempfile.html). Relative filenames
 use the path from YAML unless the caller supplies `path`. Printed and
 exported search settings omit credentials.
 
-Each successful request commits its outcome and candidates together in
-DuckDB. `save_every_n` controls intermediate CSV exports. Setting it to
-zero keeps the final CSV and disables intermediate snapshots. The CSV
-and return value reflect the current input in row and rank order.
-Setting `overwrite = TRUE` clears the three search tables, including the
-attempt history, for a fresh job.
+DuckDB saves a company’s outcome and candidates together after all
+requested pages succeed. If the second page fails, the next run restarts
+that company from the first page. Completed companies with matching
+settings are skipped. A change to the country, either language,
+spellcheck, page size or page limit creates a new query version.
+Changing retry or timeout settings preserves completed searches.
+
+`save_every_n` controls intermediate CSV exports. Setting it to zero
+keeps the final CSV and disables intermediate snapshots. The CSV and
+return value reflect the current input in row and rank order. Setting
+`overwrite = TRUE` clears the three search tables, including the attempt
+history, for a fresh job.
 
 The `search_queries` table stores company IDs as text, the submitted
 query, effective settings, result counts and timestamps. Its `query_id`
@@ -113,8 +179,9 @@ first run. Older files lack query fingerprints. The importer associates
 ranked candidates and confirmed empty IDs from the adjacent
 `.no-results.rds` with that input and marks their source as `legacy`. It
 repeats searches with ambiguous ID-only rows, conflicting ranks or
-candidates that violate current exclusions. Keep the DuckDB file for
-subsequent restarts.
+candidates that violate current exclusions. A non-default locale,
+disabled spellcheck or a multi-page request triggers a fresh search for
+all legacy IDs. Keep the DuckDB file for subsequent restarts.
 
 ------------------------------------------------------------------------
 

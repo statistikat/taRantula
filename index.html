@@ -78,7 +78,7 @@
 <li>
 <strong><code><a href="reference/paramsScraper.html">paramsScraper()</a></code></strong>: Configures general web crawling and browser rendering settings.</li>
 <li>
-<strong><code><a href="reference/paramsBraveSearch.html">paramsBraveSearch()</a></code></strong> configures Brave Search result counts, rate limits, and optional domain blacklists.</li>
+<strong><code><a href="reference/paramsBraveSearch.html">paramsBraveSearch()</a></code></strong> configures Brave Search languages, pagination, retries, rate limits and optional domain blacklists.</li>
 <li>
 <strong>YAML Support</strong>: Imports and exports configuration files for reproducible pipelines.</li>
 </ul>
@@ -137,7 +137,7 @@
 <div class="section level2">
 <h2 id="search-url-candidates">Search URL Candidates<a class="anchor" aria-label="anchor" href="#search-url-candidates"></a>
 </h2>
-<p>Set <code>SCRAPING_APIKEY_BRAVE</code> in your environment or in <code>.Renviron</code> for local R sessions. <code>count</code> controls how many results Brave is asked to return per query, from 1 to 20.</p>
+<p>Set <code>SCRAPING_APIKEY_BRAVE</code> in your environment or in <code>.Renviron</code> for local R sessions. By default, taRantula asks for one page of ten results in German for Austria. This example requests up to two pages and turns off spelling corrections to keep the company name as entered.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://statistikat.github.io/taRantula">taRantula</a></span><span class="op">)</span></span>
 <span></span>
@@ -153,15 +153,18 @@
 <span>  file <span class="op">=</span> <span class="st">"candidates.csv"</span>,</span>
 <span>  id_col <span class="op">=</span> <span class="st">"id"</span>,</span>
 <span>  query_col <span class="op">=</span> <span class="st">"query"</span>,</span>
-<span>  count <span class="op">=</span> <span class="fl">20</span>,</span>
+<span>  country <span class="op">=</span> <span class="st">"AT"</span>, search_lang <span class="op">=</span> <span class="st">"de"</span>, ui_lang <span class="op">=</span> <span class="st">"de-AT"</span>,</span>
+<span>  count <span class="op">=</span> <span class="fl">10</span>, max_pages <span class="op">=</span> <span class="fl">2</span>, spellcheck <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  max_retries <span class="op">=</span> <span class="fl">3</span>, timeout <span class="op">=</span> <span class="fl">30</span>,</span>
 <span>  blacklisted_urls <span class="op">=</span> <span class="st">"https://www.st-georgen-kreischberg.gv.at/"</span>,</span>
 <span>  scrape_attributes <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"title"</span>, <span class="st">"link"</span>, <span class="st">"displayLink"</span>, <span class="st">"snippet"</span><span class="op">)</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">urls</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/searchURL.html">searchURL</a></span><span class="op">(</span><span class="va">cfg</span>, <span class="va">queries</span><span class="op">)</span></span></code></pre></div>
+<p>Use <code>count</code> for results per page (1–20) and <code>max_pages</code> for the page limit (1–10). Each additional page costs another request. The search stops when Brave stops reporting more results or returns an empty page. If a URL reappears on a later page, the first rank is kept. The <a href="https://statistikat.github.io/taRantula/articles/Config.html">configuration guide</a> covers the options and YAML examples.</p>
 <p>Use a persistent directory for jobs that span R sessions. Each company ID must be unique within the input. <code><a href="reference/buildQuery.html">buildQuery()</a></code> skips missing and blank components and rejects rows with no search terms.</p>
-<p>DuckDB saves each completed query and its ranked candidates together. Calling <code><a href="reference/searchURL.html">searchURL()</a></code> again retries pending and failed queries. Completed results are reused when the ID, query text and search settings match, including the requested fields, result count and normalized domain exclusions. A corrected query gets its own history. The returned table and CSV contain only the current input’s candidates.</p>
+<p>DuckDB saves a query’s candidates together after all its pages succeed. If a later page fails, calling <code><a href="reference/searchURL.html">searchURL()</a></code> again restarts that company from page one. Changes to the query, languages, country, spellcheck, page size, page limit, requested fields or exclusions create a new version. Changing <code>timeout</code> or <code>max_retries</code> preserves completed results. The returned table and CSV contain only the current input’s candidates.</p>
 <p>With just <code>file</code> configured, the database is <code>&lt;file&gt;.duckdb</code>. With just <code>db_file</code>, the search writes directly to DuckDB. Omitting both runs in memory. Use one database per job. Setting <code>overwrite = TRUE</code> clears the job’s query, candidate and attempt history.</p>
 <p>To inspect failures and empty results after the search, join the tables on <code>query_id</code> or read the status counts directly.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">

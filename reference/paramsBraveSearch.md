@@ -47,10 +47,12 @@ generator object.
 
   Additional named configuration overrides. Use `db_file` to store
   durable search progress and `file` for CSV output. A CSV automatically
-  gets a companion `<file>.duckdb` unless `db_file` is set. Use `count`
-  to request 1 to 20 results per query (default: `10`). Use
-  `blacklisted_urls` to discard domains through inline Goggles rules and
-  local domain filtering.
+  gets a companion `<file>.duckdb` unless `db_file` is set. Set
+  `country`, `search_lang`, `ui_lang` and `spellcheck` to control how
+  Brave interprets a query. Use `count` for the page size and
+  `max_pages` for the page limit. Use `timeout` and `max_retries` to
+  control requests. Use `blacklisted_urls` to discard domains through
+  inline Goggles rules and local domain filtering.
 
 ## Value
 
@@ -139,8 +141,32 @@ The load precedence is:
 
   - `provider`: Search API provider (`"brave"`).
 
-  - `count`: Number of results to request per query, from 1 to 20
-    (default: `10`).
+  - `country`: Brave country code (default `"AT"`). Use `"ALL"` for
+    worldwide results.
+
+  - `search_lang`: Preferred result language (default `"de"`).
+
+  - `ui_lang`: Locale for response metadata (default `"de-AT"`). See the
+    [Brave Web Search
+    reference](https://api-dashboard.search.brave.com/api-reference/web/search/get)
+    for supported country and language codes.
+
+  - `spellcheck`: Allow Brave to correct the query (default `TRUE`).
+
+  - `count`: Number of results requested per page, from 1 to 20 (default
+    `10`).
+
+  - `max_pages`: Maximum number of pages per query, from 1 to 10
+    (default `1`). Additional pages require additional requests. See
+    [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
+    for ranking.
+
+  - `max_retries`: Retries after the initial request for each page when
+    Brave reports a temporary rate limit (default `3`). Set to `0` for
+    one attempt.
+
+  - `timeout`: Time limit in seconds per HTTP attempt (default `30`,
+    minimum `0.001`).
 
   - `scrape_attributes`: Character vector. Specifies which data to
     extract from results. One or more of: `"title"`, `"link"`,
@@ -258,7 +284,15 @@ A named list containing default values for:
 
 - `provider` – search API provider
 
-- `count` – number of results to request per query
+- `country`, `search_lang`, `ui_lang` – search region, language and
+  metadata locale
+
+- `spellcheck` – allow query corrections
+
+- `count`, `max_pages` – results per page and maximum number of pages
+
+- `max_retries`, `timeout` – retries per page and seconds per HTTP
+  attempt
 
 - `scrape_attributes` – which search result fields to keep
 
@@ -298,7 +332,9 @@ The objects of this class are cloneable with this method.
 
 ``` r
 cfg <- paramsBraveSearch(
-  count = 20,
+  country = "CH", search_lang = "fr", ui_lang = "fr-CH",
+  count = 10, max_pages = 2, spellcheck = FALSE,
+  max_retries = 3, timeout = 30,
   blacklisted_urls = c("example.com", "https://spam.test/page"),
   verbose = FALSE
 )

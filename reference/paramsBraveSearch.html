@@ -93,7 +93,9 @@ use the YAML setting or <code><a href="https://rdrr.io/r/base/tempfile.html" cla
 <dd><p>Additional named configuration overrides.
 Use <code>db_file</code> to store durable search progress and <code>file</code> for CSV output.
 A CSV automatically gets a companion <code>&lt;file&gt;.duckdb</code> unless <code>db_file</code> is set.
-Use <code>count</code> to request 1 to 20 results per query (default: <code>10</code>).
+Set <code>country</code>, <code>search_lang</code>, <code>ui_lang</code> and <code>spellcheck</code> to control how
+Brave interprets a query. Use <code>count</code> for the page size and <code>max_pages</code>
+for the page limit. Use <code>timeout</code> and <code>max_retries</code> to control requests.
 Use <code>blacklisted_urls</code> to discard domains through inline Goggles rules
 and local domain filtering.</p></dd>
 
@@ -155,8 +157,19 @@ messages. Set to <code>0</code> to disable these messages (default: <code>100</c
 (default: <code>500</code>). Set to <code>0</code> to disable intermediate CSV snapshots.
 DuckDB records progress after each query.</p></li>
 <li><p><code>provider</code>: Search API provider (<code>"brave"</code>).</p></li>
-<li><p><code>count</code>: Number of results to request per query, from 1 to 20
-(default: <code>10</code>).</p></li>
+<li><p><code>country</code>: Brave country code (default <code>"AT"</code>). Use <code>"ALL"</code> for worldwide results.</p></li>
+<li><p><code>search_lang</code>: Preferred result language (default <code>"de"</code>).</p></li>
+<li><p><code>ui_lang</code>: Locale for response metadata (default <code>"de-AT"</code>).
+See the <a href="https://api-dashboard.search.brave.com/api-reference/web/search/get" class="external-link">Brave Web Search reference</a>
+for supported country and language codes.</p></li>
+<li><p><code>spellcheck</code>: Allow Brave to correct the query (default <code>TRUE</code>).</p></li>
+<li><p><code>count</code>: Number of results requested per page, from 1 to 20 (default <code>10</code>).</p></li>
+<li><p><code>max_pages</code>: Maximum number of pages per query, from 1 to 10 (default <code>1</code>).
+Additional pages require additional requests. See <code><a href="searchURL.html">searchURL()</a></code> for ranking.</p></li>
+<li><p><code>max_retries</code>: Retries after the initial request for each page when
+Brave reports a temporary rate limit (default <code>3</code>). Set to <code>0</code> for one attempt.</p></li>
+<li><p><code>timeout</code>: Time limit in seconds per HTTP attempt (default <code>30</code>,
+minimum <code>0.001</code>).</p></li>
 <li><p><code>scrape_attributes</code>: Character vector. Specifies which data to extract
 from results. One or more of: <code>"title"</code>, <code>"link"</code>, <code>"displayLink"</code>,
 <code>"snippet"</code> (default: <code>c("link", "displayLink")</code>).</p></li>
@@ -250,7 +263,10 @@ These take precedence over both <code>config_file</code> and default values.</p>
 <li><p><code>print_every_n</code> – progress message interval</p></li>
 <li><p><code>save_every_n</code> – CSV snapshot interval</p></li>
 <li><p><code>provider</code> – search API provider</p></li>
-<li><p><code>count</code> – number of results to request per query</p></li>
+<li><p><code>country</code>, <code>search_lang</code>, <code>ui_lang</code> – search region, language and metadata locale</p></li>
+<li><p><code>spellcheck</code> – allow query corrections</p></li>
+<li><p><code>count</code>, <code>max_pages</code> – results per page and maximum number of pages</p></li>
+<li><p><code>max_retries</code>, <code>timeout</code> – retries per page and seconds per HTTP attempt</p></li>
 <li><p><code>scrape_attributes</code> – which search result fields to keep</p></li>
 <li><p><code>verbose</code> – print progress messages</p></li>
 <li><p><code>max_queries</code> – maximum queries per 24h</p></li>
@@ -287,7 +303,9 @@ These take precedence over both <code>config_file</code> and default values.</p>
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="va">cfg</span> <span class="op">&lt;-</span> <span class="fu">paramsBraveSearch</span><span class="op">(</span></span></span>
-<span class="r-in"><span>  count <span class="op">=</span> <span class="fl">20</span>,</span></span>
+<span class="r-in"><span>  country <span class="op">=</span> <span class="st">"CH"</span>, search_lang <span class="op">=</span> <span class="st">"fr"</span>, ui_lang <span class="op">=</span> <span class="st">"fr-CH"</span>,</span></span>
+<span class="r-in"><span>  count <span class="op">=</span> <span class="fl">10</span>, max_pages <span class="op">=</span> <span class="fl">2</span>, spellcheck <span class="op">=</span> <span class="cn">FALSE</span>,</span></span>
+<span class="r-in"><span>  max_retries <span class="op">=</span> <span class="fl">3</span>, timeout <span class="op">=</span> <span class="fl">30</span>,</span></span>
 <span class="r-in"><span>  blacklisted_urls <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"example.com"</span>, <span class="st">"https://spam.test/page"</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>  verbose <span class="op">=</span> <span class="cn">FALSE</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>

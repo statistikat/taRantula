@@ -12,11 +12,16 @@
   and
   [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
   to find URL candidates.
-- **Brave Search** accepts a `count` of 1 to 20 results per query and
-  retains the `title`, `link`, `displayLink`, and `snippet` result
-  fields.
+- **Brave Search** supports `country`, `search_lang`, `ui_lang`,
+  `spellcheck`, `max_pages`, `max_retries` and `timeout` in R and YAML.
+  The defaults preserve Austrian German searches and one page of ten
+  results.
   [`searchURL()`](https://statistikat.github.io/taRantula/reference/searchURL.md)
   reads `SCRAPING_APIKEY_BRAVE` when it runs.
+- **Pagination** supports up to ten pages of 1–20 results each. The
+  search keeps the first rank for URLs repeated on later pages and
+  records each attempt’s page offset in DuckDB. If any page fails, the
+  company is retried from the first page on restart.
 - **Brave Search URL Blacklists** use inline Goggles rules and local
   domain filtering for `blacklisted_urls`.
 - **Brave Search Resume** stores query versions, individual HTTP

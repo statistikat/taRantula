@@ -41,7 +41,9 @@
 <li>
 <strong>Google Custom Search</strong> has been removed. Use <code><a href="../reference/paramsBraveSearch.html">paramsBraveSearch()</a></code> and <code><a href="../reference/searchURL.html">searchURL()</a></code> to find URL candidates.</li>
 <li>
-<strong>Brave Search</strong> accepts a <code>count</code> of 1 to 20 results per query and retains the <code>title</code>, <code>link</code>, <code>displayLink</code>, and <code>snippet</code> result fields. <code><a href="../reference/searchURL.html">searchURL()</a></code> reads <code>SCRAPING_APIKEY_BRAVE</code> when it runs.</li>
+<strong>Brave Search</strong> supports <code>country</code>, <code>search_lang</code>, <code>ui_lang</code>, <code>spellcheck</code>, <code>max_pages</code>, <code>max_retries</code> and <code>timeout</code> in R and YAML. The defaults preserve Austrian German searches and one page of ten results. <code><a href="../reference/searchURL.html">searchURL()</a></code> reads <code>SCRAPING_APIKEY_BRAVE</code> when it runs.</li>
+<li>
+<strong>Pagination</strong> supports up to ten pages of 1–20 results each. The search keeps the first rank for URLs repeated on later pages and records each attempt’s page offset in DuckDB. If any page fails, the company is retried from the first page on restart.</li>
 <li>
 <strong>Brave Search URL Blacklists</strong> use inline Goggles rules and local domain filtering for <code>blacklisted_urls</code>.</li>
 <li>

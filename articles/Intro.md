@@ -82,7 +82,12 @@ Set `SCRAPING_APIKEY_BRAVE` to your Brave Search API key. Use
 [`paramsBraveSearch()`](https://statistikat.github.io/taRantula/reference/paramsBraveSearch.md)
 to configure the search and
 [`buildQuery()`](https://statistikat.github.io/taRantula/reference/buildQuery.md)
-to form search terms from one or more columns.
+to form search terms from one or more columns. The defaults request one
+page of ten results in German for Austria. Set `max_pages` to request
+more pages and `spellcheck = FALSE` to preserve unusual company names.
+See the [configuration
+guide](https://statistikat.github.io/taRantula/articles/Config.md) for
+language, timeout and retry settings.
 
 ### Brave Search with a URL blacklist
 
@@ -105,6 +110,8 @@ dat[, query := buildQuery(.SD), .SDcols = "term"]
 cfg <- paramsBraveSearch(
   id_col = "id",
   query_col = "query",
+  country = "AT", search_lang = "de", ui_lang = "de-AT",
+  count = 10, max_pages = 2, spellcheck = FALSE,
   blacklisted_urls = "https://www.st-georgen-kreischberg.gv.at/",
   scrape_attributes = c("title", "link", "displayLink", "snippet"),
   verbose = FALSE

@@ -61,17 +61,26 @@ filenames runs in memory.
 
 With `overwrite = FALSE`, a completed search is reused when its ID,
 query text, and result settings match. Changing the query, requested
-fields, count, or excluded domains creates a new version. The database
-retains earlier versions. A failed or pending search is retried on the
-next call. With `overwrite = TRUE`, the three search tables are cleared
-for a fresh job.
+fields, locale, spellcheck, page size, page limit or excluded domains
+creates a new version. Timeout and retry changes reuse completed
+searches. DuckDB retains earlier versions. A failed or pending search is
+retried on the next call. With `overwrite = TRUE`, the three search
+tables are cleared for a fresh job.
+
+The default is one page. With `max_pages > 1`, a non-empty page is
+followed by another request only if Brave reports more results. Each
+page counts toward the configured query limits. Repeated URLs on later
+pages are skipped. Positions start at `offset * count + 1` on each page
+and retain gaps from short pages, exclusions and duplicates. Candidates
+are committed together once all requested pages succeed. A failed page
+leaves the whole query retryable from its first page.
 
 `search_queries` records each query's status, raw and retained counts,
-and timestamps. `search_attempts` records HTTP status and error codes
-per attempt. `search_candidates` stores the requested fields and
-original Brave ranks. Join the tables on `query_id`. Successful searches
-with no hits (`no_hits`) and those with every candidate excluded locally
-(`all_filtered`) are complete.
+and timestamps. `search_attempts` records the zero-based page offset,
+HTTP status and error code per attempt. `search_candidates` stores the
+requested fields and original Brave ranks. Join the tables on
+`query_id`. Successful searches with no hits (`no_hits`) and those with
+every candidate excluded locally (`all_filtered`) are complete.
 
 ## Examples
 
